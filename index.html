@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiches BG3 — classes et multiclasses</title>
+<style>
+  :root {
+    --paper: #f4efe4; --sheet: #fffdf7; --ink: #2b2620; --soft: #6f665a; --line: #d9cfbd;
+    --syn: #2e7d4f; --con: #b3372f; --accent: #2b2620;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; margin: 0; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  button:hover { border-color: var(--ink); }
+  button.on { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+  select, input[type=text] { background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  a { color: inherit; }
+
+  header.top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header.top h1 { font-size: 20px; margin-right: auto; }
+
+  #route { position: sticky; top: 0; z-index: 30; background: var(--paper); border-bottom: 2px solid var(--ink); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  #route .label { font-family: Georgia, serif; font-weight: bold; }
+  #steps { display: flex; gap: 4px; flex-wrap: wrap; }
+  .step { width: 74px; min-height: 44px; border: 1px dashed var(--line); border-radius: 6px; padding: 3px 5px; font-size: 12px; position: relative; background: transparent; }
+  .step.full { border: 1px solid var(--c); border-left: 5px solid var(--c); background: var(--sheet); cursor: grab; }
+  .step .n { color: var(--soft); font-size: 11px; }
+  .step .x { position: absolute; top: 0; right: 2px; border: 0; background: none; padding: 0 3px; color: var(--soft); }
+  .step.drop { outline: 2px solid var(--ink); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+
+  #gridWrap { position: relative; overflow-x: auto; overflow-y: hidden; }
+  #grid { display: grid; grid-template-columns: 34px repeat(var(--cols), minmax(210px, 1fr)); gap: 8px; }
+  .head { background: var(--sheet); border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 6px; padding: 8px; }
+  .head h2 { font-size: 17px; }
+  .head .meta { color: var(--soft); font-size: 12px; }
+  .head .warn { color: var(--con); font-size: 11px; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chips button { font-size: 11px; padding: 2px 7px; border-radius: 10px; }
+  .lvl { font-family: Georgia, serif; font-size: 18px; color: var(--soft); text-align: center; padding-top: 8px; }
+  .cell { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 6px; min-height: 54px; opacity: .62;
+          background-image: repeating-linear-gradient(transparent 0 21px, rgba(120,100,60,.08) 21px 22px); }
+  .cell.taken { opacity: 1; border-color: var(--c); box-shadow: inset 4px 0 0 var(--c); }
+  .cell.next { opacity: 1; border-style: dashed; border-color: var(--ink); }
+  .cell .act { margin-top: 4px; font-size: 11px; padding: 1px 8px; }
+  .feat { padding: 2px 4px; border-radius: 4px; cursor: pointer; position: relative; }
+  .feat:hover { background: rgba(0,0,0,.05); }
+  .feat .nm { font-weight: 600; }
+  .feat .k { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--soft); margin-left: 4px; }
+  .feat .d { display: block; font-size: 12px; color: var(--soft); }
+  .feat .d.missing { font-style: italic; }
+  .feat.sub .nm::before { content: "◆ "; color: var(--c); }
+  .feat.picked { outline: 2px solid var(--ink); background: #fff3c4; }
+  .feat.focus { background: #fff3c4; }
+  .feat .dots { position: absolute; right: 3px; top: 3px; display: flex; gap: 2px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot.synergie { background: var(--syn); } .dot.conflit { background: var(--con); }
+  body.linking .feat { cursor: crosshair; }
+  #lines { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: visible; }
+
+  aside { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+  .panel { background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  .panel h3 { font-size: 15px; margin-bottom: 6px; }
+  .panel ul { margin: 0; padding-left: 16px; }
+  .panel li { margin: 2px 0; }
+  .muted { color: var(--soft); font-size: 12px; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 2px 8px; font-size: 13px; }
+  .kv b { font-weight: 600; color: var(--soft); }
+  .link { border-left: 4px solid var(--syn); padding: 4px 8px; margin: 6px 0; background: rgba(0,0,0,.02); border-radius: 0 4px 4px 0; font-size: 13px; cursor: pointer; }
+  .link.conflit { border-color: var(--con); }
+  .link.idle { opacity: .5; }
+  .link .ends { font-weight: 600; }
+  .link .tag { font-size: 10px; text-transform: uppercase; color: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+  .link .del { float: right; border: 0; background: none; color: var(--soft); padding: 0 4px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  dialog { border: 1px solid var(--ink); border-radius: 8px; background: var(--sheet); color: var(--ink); width: 380px; max-width: 92vw; }
+  dialog textarea { width: 100%; min-height: 70px; font: inherit; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: #fff; color: var(--ink); }
+  #hint { background: #fff3c4; border: 1px solid #d8c36a; border-radius: 6px; padding: 6px 10px; display: none; }
+  body.linking #hint { display: block; }
+  .pills { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0; }
+  .pill { font-size: 10px; line-height: 1.5; padding: 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--t) 22%, #fffdf7); border-left: 4px solid var(--t); color: var(--ink); white-space: nowrap; }
+  button.pill.big { font-size: 12px; padding: 2px 8px; border-top: 0; border-right: 0; border-bottom: 0; }
+  button.pill.big.on { background: var(--t); color: #fff; }
+  .opts { margin: 2px 0 4px; }
+  .opts summary { font-size: 11px; color: var(--soft); cursor: pointer; }
+  .opt { border-left: 2px solid var(--line); padding: 2px 0 2px 6px; margin: 3px 0; font-size: 12px; }
+  .opt .d, .featCard .d { display: block; color: var(--soft); font-size: 12px; }
+  body.filtering .cell { opacity: 1; }
+  body.filtering .feat.miss, body.filtering .opt.miss { opacity: .22; }
+  body.filtering .feat.hit { background: #fff3c4; }
+  body.filtering .opt.hit { border-left-color: var(--ink); background: #fff8dc; }
+  .featsBox { margin-top: 14px; background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+  .featsBox summary { font-family: Georgia, serif; font-weight: bold; font-size: 15px; cursor: pointer; }
+  .featGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; }
+  .featCard { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+  .opt { cursor: pointer; }
+  .opt:hover { background: rgba(0,0,0,.04); }
+  .opt.chosen { border-left: 3px solid var(--ink); background: #eef6e6; }
+  .subPick { border: 1px dashed var(--c); border-radius: 4px; padding: 4px 6px; margin: 4px 0; }
+  .subPick .nm { font-weight: 600; font-size: 12px; }
+  .featSel { width: 100%; font-size: 12px; margin-top: 3px; }
+  #notes textarea { width: 100%; min-height: 140px; resize: vertical; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px; color: var(--ink);
+    background: #fffef2 repeating-linear-gradient(transparent 0 21px, rgba(120,100,60,.12) 21px 22px); line-height: 22px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Fiches BG3 — classes et multiclasses</h1>
+  <select id="routeSel" title="Route"></select>
+  <input type="text" id="routeName" size="18" title="Nom de la route">
+  <button id="newRoute">Nouvelle route</button>
+  <button id="dupRoute">Dupliquer</button>
+  <button id="delRoute">Supprimer</button>
+  <button id="exportBtn">Exporter</button>
+  <button id="importBtn">Importer</button>
+  <input type="file" id="importFile" accept="application/json" hidden>
+</header>
+
+<section id="route">
+  <span class="label">Route</span>
+  <select id="raceSel"></select>
+  <select id="subraceSel"></select>
+  <div id="steps"></div>
+  <span id="addBtns" class="row"></span>
+</section>
+
+<div class="layout">
+  <main>
+    <div class="row" style="margin-bottom:8px">
+      <button id="linkBtn">Relier deux éléments</button>
+      <button id="linesBtn">Fils</button>
+      <span id="hint"></span>
+    </div>
+    <div id="tagbar" class="row" style="margin-bottom:8px"></div>
+    <div id="visible" class="row" style="margin-bottom:8px"></div>
+    <div id="gridWrap"><div id="grid"></div><svg id="lines"></svg></div>
+    <div id="feats"></div>
+    <p class="muted">Source des données : <a href="https://bg3.wiki" target="_blank" rel="noopener">bg3.wiki</a>, relevé du 27/11/2026. Le nom anglais d'un élément s'affiche au survol. ◆ = élément de sous-classe.</p>
+  </main>
+  <aside>
+    <div class="panel" id="bilan"></div>
+    <div class="panel" id="notes"></div>
+    <div class="panel" id="liens"></div>
+    <div class="panel" id="regles"></div>
+  </aside>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <h3>Nouveau lien</h3>
+    <p id="dlgEnds" class="muted"></p>
+    <label><input type="radio" name="t" value="synergie" checked> Synergie</label>
+    <label><input type="radio" name="t" value="conflit"> Conflit</label>
+    <textarea id="dlgNote" placeholder="Note (facultatif)"></textarea>
+    <div class="row"><button value="ok" class="on">Créer le lien</button><button value="cancel">Annuler</button></div>
+  </form>
+</dialog>
+
+<script src="tags.js"></script>
+<script src="data.js"></script>
+<script src="class-barbarian.js"></script>
+<script src="class-bard.js"></script>
+<script src="class-cleric.js"></script>
+<script src="class-druid.js"></script>
+<script src="class-monk.js"></script>
+<script src="class-ranger.js"></script>
+<script src="class-sorcerer.js"></script>
+<script src="class-wizard.js"></script>
+<script src="feats.js"></script>
+<script src="links.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
