@@ -106,6 +106,13 @@
   .featSel { width: 100%; font-size: 12px; margin-top: 3px; }
   #notes textarea { width: 100%; min-height: 140px; resize: vertical; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px; color: var(--ink);
     background: #fffef2 repeating-linear-gradient(transparent 0 21px, rgba(120,100,60,.12) 21px 22px); line-height: 22px; }
+  .spells { margin: 4px 0; border-top: 1px dotted var(--line); padding-top: 3px; }
+  .spells summary { font-size: 12px; font-weight: 600; color: #3949ab; cursor: pointer; }
+  .opt.spell .k { font-size: 10px; text-transform: uppercase; color: var(--soft); margin-left: 4px; }
+  body.filtering .spells.miss { opacity: .22; }
+  .srcs { display: flex; flex-direction: column; gap: 1px; }
+  .src { border-bottom: 1px dotted var(--soft); cursor: help; width: fit-content; }
+  .spellMine { margin: 0 0 4px; }
 </style>
 </head>
 <body>
@@ -172,6 +179,9 @@
 <script src="class-sorcerer.js"></script>
 <script src="class-wizard.js"></script>
 <script src="feats.js"></script>
+<script src="spells-0-1.js"></script>
+<script src="spells-2-3.js"></script>
+<script src="spells-4-6.js"></script>
 <script src="links.js"></script>
 <script src="app.js"></script>
 </body>

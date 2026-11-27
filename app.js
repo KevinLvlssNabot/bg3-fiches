@@ -64,6 +64,49 @@
   const pickedTags = (id, f) => { const p = picksOf(id); if (!p.length) return []; return f.kind === 'don' ? (D.feats || []).filter((x) => p.includes(x[0])).flatMap((x) => x[3] || []) : f.options.filter((o) => p.includes(o[0])).flatMap((o) => o[3] || []); };
   const pickedNames = (id, f) => { const p = picksOf(id); return f.kind === 'don' ? (D.feats || []).filter((x) => p.includes(x[0])).map((x) => x[1] || x[0]) : f.options.filter((o) => p.includes(o[0])).map((o) => o[1] || o[0]); };
 
+  // ---------- sorts accessibles ----------
+  // Niveau de classe -> niveaux de sorts qui deviennent accessibles (0 = sorts mineurs).
+  const UNLOCK = {
+    full: { 1: [0, 1], 3: [2], 5: [3], 7: [4], 9: [5], 11: [6] },
+    half: { 2: [1], 5: [2], 9: [3] },
+    pact: { 1: [0, 1], 3: [2], 5: [3], 7: [4], 9: [5] },
+    third: { 3: [0, 1], 7: [2] },
+  };
+  const openSpells = new Set();
+  // Sorts choisis : r.spellPicks['classe|type'] = [noms anglais]
+  const spellPicks = (pk) => { const r = R(); if (!r.spellPicks) r.spellPicks = {}; return r.spellPicks[pk] || []; };
+  const toggleSpell = (pk, en) => { const r = R(), cur = spellPicks(pk); r.spellPicks[pk] = cur.includes(en) ? cur.filter((x) => x !== en) : [...cur, en]; update(); };
+  const spellRow = (pk, [en, fr, , school, desc, tags], compact) => { const on = spellPicks(pk).includes(en); return h('div', { class: 'opt spell' + (on ? ' chosen' : '') + (filtering() ? (hit(tags) ? ' hit' : ' miss') : ''), title: on ? 'Cliquer pour retirer ce sort' : 'Cliquer pour choisir ce sort', onclick: (e) => { e.stopPropagation(); if (!linking) toggleSpell(pk, en); } },
+    h('b', { title: en }, (on ? '✔ ' : '') + (fr || en)), compact ? null : h('span', { class: 'k' }, school || ''), pills(tags), compact ? null : h('span', { class: 'd' + (desc ? '' : ' missing') }, desc || 'Effet non relevé. Voir le wiki.')); };
+  const unlockLevel = (type, sl) => { for (const [lv, arr] of Object.entries(UNLOCK[type] || {})) if (arr.includes(sl)) return +lv; return 99; };
+  // Sorts choisis que la route a vraiment obtenus : [{ cls, spell }]
+  const gainedSpells = (r, cn) => { const out = [];
+    for (const [pk, names] of Object.entries(r.spellPicks || {})) { const [cid, type] = pk.split('|'), c = cls(cid); if (!c) continue;
+      if (type === 'third') { const sub = c.subclasses.find((x) => x.id === r.subs[cid]); if (!sub || sub.caster !== 'third') continue; }
+      for (const en of names) { const sp = (D.spells || []).find((x) => x[0] === en); if (sp && (cn[cid] || 0) >= unlockLevel(type, sp[2])) out.push({ cls: c, spell: sp }); } }
+    return out; };
+  function spellBlocks(c, sub, lv) {
+    const all = D.spells || [], out = [];
+    if (!all.length) return out;
+    const add = (type, listId, who) => {
+      for (const sl of (UNLOCK[type] || {})[lv] || []) {
+        const list = all.filter((x) => x[2] === sl && x[6].includes(listId)).sort((a, b) => (a[1] || a[0]).localeCompare(b[1] || b[0], 'fr'));
+        if (!list.length) continue;
+        const key = [c.id, lv, sl, listId].join('|'), any = list.some((x) => hit(x[5])), pk = c.id + '|' + type;
+        const mine = list.filter((x) => spellPicks(pk).includes(x[0]));
+        const open = openSpells.has(key) || (filtering() && any);
+        out.push(h('details', { class: 'spells' + (filtering() ? (any ? ' hit' : ' miss') : ''), open: open ? '' : null, onclick: (e) => e.stopPropagation(),
+          ontoggle: (e) => { if (e.target.open) { if (!openSpells.has(key)) { openSpells.add(key); update(); } } else { openSpells.delete(key); requestAnimationFrame(drawLines); } } },
+          h('summary', {}, (sl === 0 ? 'Sorts mineurs' : 'Sorts de niveau ' + sl) + ' disponibles (' + list.length + ')' + who + (mine.length ? ' · ' + mine.length + ' choisi' + (mine.length > 1 ? 's' : '') : '')),
+          open ? list.map((x) => spellRow(pk, x, false)) : null));
+        if (!open && mine.length) out.push(h('div', { class: 'spellMine' }, mine.map((x) => spellRow(pk, x, true))));
+      }
+    };
+    if (c.caster) add(c.caster, c.id, '');
+    if (sub && sub.caster === 'third') add('third', all.some((x) => x[6].includes(sub.id)) ? sub.id : 'wizard', ' · liste du Magicien');
+    return out;
+  }
+
   function renderTags() {
     const cols = shown(), count = {};
     const bump = (tags) => { for (const t of new Set(tags || [])) count[t] = (count[t] || 0) + 1; };
@@ -88,9 +131,10 @@
     const count = {};
     for (const [id, f] of F) if (hasF(r, id, cn)) for (const t of [...f.tags, ...pickedTags(id, f)]) count[t] = (count[t] || 0) + 1;
     for (const f of [...race.features, ...(sr ? sr.features : [])]) for (const t of f[3] || []) count[t] = (count[t] || 0) + 1;
+    for (const g of gainedSpells(r, cn)) for (const t of g.spell[5] || []) count[t] = (count[t] || 0) + 1;
     const ids = Object.keys(count).sort((a, b) => count[b] - count[a]);
     return ids.length ? h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Post-it de la route'), h('span', { class: 'pills' }, ids.map((t) => pill(t, count[t]))),
-      h('div', { class: 'muted' }, 'Les options et les dons choisis sont comptés.')) : null;
+      h('div', { class: 'muted' }, 'Les options, les dons et les sorts choisis sont comptés.')) : null;
   }
 
   // ---------- route ----------
@@ -171,6 +215,7 @@
             h('div', { class: 'chips' }, c.subclasses.map((x) => h('button', { class: r.subs[c.id] === x.id ? 'on' : '', title: x.note || x.name, onclick: () => { r.subs[c.id] = r.subs[c.id] === x.id ? null : x.id; update(); } }, x.fr || x.name))),
             sub && sub.note ? h('div', { class: 'warn' }, sub.note) : null) : null,
           subF.map((id) => featNode(id, c)),
+          spellBlocks(c, sub, lv),
           c.pact ? h('div', { class: 'muted' }, 'Pacte : ' + c.pact[lv - 1]) : null,
           isNext ? h('button', { class: 'act', onclick: () => { r.steps.push(c.id); update(); } }, '+ prendre ce niveau') : null,
           lv === n && n > 0 ? h('button', { class: 'act', onclick: () => { r.steps.splice(r.steps.lastIndexOf(c.id), 1); update(); } }, '− retirer') : null));
@@ -267,6 +312,22 @@
     const order = [...new Set(r.steps)].map(cls);
     const armour = new Set(), weapons = new Set(), skills = [];
     order.forEach((c, i) => { const p = i === 0 ? c.start : c.multi; p.armour.forEach((a) => armour.add(a)); p.weapons.forEach((w) => weapons.add(w)); if (i > 0 && p.skills) skills.push(c.fr + ' : ' + p.skills); });
+    // Maîtrises en plus : éléments obtenus, options et dons choisis, traits de race qui portent le post-it « maitrises ».
+    const extra = [];
+    const profFrom = (label, desc) => { if (!desc) return; const found = [];
+      if (/armure/i.test(desc)) { if (/légère/i.test(desc)) found.push(['a', 'Armure légère']); if (/intermédiaire/i.test(desc)) found.push(['a', 'Armure intermédiaire']); if (/lourde/i.test(desc)) found.push(['a', 'Armure lourde']); }
+      if (/bouclier/i.test(desc)) found.push(['a', 'Boucliers']);
+      if (/armes? simples?/i.test(desc)) found.push(['w', 'Armes simples']);
+      if (/armes? (martiales?|de guerre)/i.test(desc)) found.push(['w', 'Armes martiales']);
+      for (const [k, v] of found) (k === 'a' ? armour : weapons).add(v);
+      extra.push(h('span', { title: desc, class: 'src' }, label)); };
+    const isProf = (tags) => (tags || []).includes('maitrises');
+    for (const [id, f] of F) { if (!hasF(r, id, cn)) continue;
+      if (isProf(f.tags)) profFrom(cls(f.cls).fr + ' · ' + f.fr, f.desc);
+      const p = picksOf(id);
+      if (f.kind === 'don') for (const x of (D.feats || [])) { if (p.includes(x[0]) && isProf(x[3])) profFrom('Don · ' + (x[1] || x[0]), x[2]); }
+      else for (const o of f.options) if (p.includes(o[0]) && isProf(o[3])) profFrom(f.fr + ' · ' + (o[1] || o[0]), o[2]); }
+    for (const [n, d, fr, tg] of [...race.features, ...(sr ? sr.features : [])]) if (isProf(tg)) profFrom((sr ? sr.fr || sr.name : race.fr || race.name) + ' · ' + (fr || n), d);
     let feats = 0; const nextFeat = [];
     for (const c of order) {
       const n = cn[c.id];
@@ -283,6 +344,7 @@
         h('b', {}, 'Sauvegardes'), h('span', {}, order[0].saves.join(', ') + ' (première classe)'),
         h('b', {}, 'Armures'), h('span', {}, [...armour].join(', ') || '—'),
         h('b', {}, 'Armes'), h('span', {}, [...weapons].join(', ') || '—'),
+        extra.length ? h('b', {}, 'Maîtrises en plus') : null, extra.length ? h('span', { class: 'srcs' }, extra) : null,
         skills.length ? h('b', {}, 'Compétences') : null, skills.length ? h('span', {}, skills.join(' ; ')) : null,
         h('b', {}, 'Dons'), h('span', {}, String(feats)),
         sl ? h('b', {}, 'Emplacements') : null, sl ? h('span', {}, sl.text + (sl.multi ? ' (estimation : somme des fractions, arrondie vers le bas. Les sources ne sont pas d\'accord sur l\'arrondi)' : '')) : null,
@@ -292,6 +354,9 @@
       missSub.length ? h('div', { class: 'muted', style: 'color:var(--con)' }, 'Sous-classe à choisir : ' + missSub.map((c) => c.fr).join(', ') + '.') : null,
       (() => { const rows = [...F].filter(([id, f]) => hasF(r, id, cn) && picksOf(id).length).map(([id, f]) => h('li', {}, h('b', {}, cls(f.cls).fr + ' ' + f.level + ' · ' + f.fr + ' : '), pickedNames(id, f).join(', ')));
         return rows.length ? h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Choix de la route'), h('ul', {}, rows)) : null; })(),
+      (() => { const g = gainedSpells(r, cn); if (!g.length) return null; const by = {};
+        for (const x of g) { const k = x.cls.fr + ' · ' + (x.spell[2] === 0 ? 'sorts mineurs' : 'niveau ' + x.spell[2]); (by[k] = by[k] || []).push(x.spell[1] || x.spell[0]); }
+        return h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Sorts choisis (' + g.length + ')'), h('ul', {}, Object.keys(by).sort().map((k) => h('li', {}, h('b', {}, k + ' : '), by[k].sort().join(', '))))); })(),
       routeTags(r, cn, race, sr),
       h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Race : ' + (sr ? sr.fr || sr.name : race.fr || race.name) + ' · vitesse ' + race.speed),
       h('ul', {}, [...race.features, ...(sr ? sr.features : [])].map(([n, d, fr, tg]) => h('li', {}, h('b', { title: n }, fr || n), ' — ', h('span', { class: 'muted' }, d), pills(tg))))].filter(Boolean));
