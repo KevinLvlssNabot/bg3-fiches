@@ -27,7 +27,7 @@
   D.classes.sort((a, b) => a.fr.localeCompare(b.fr, 'fr'));
   let S = { routes: [newRoute('Ma première route')], current: 0, links: [], showLines: true, visible: ['fighter', 'rogue', 'paladin', 'warlock'], tagFilter: [] };
   try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw && raw.routes && raw.routes.length) S = Object.assign(S, raw); } catch (e) { /* stockage indisponible */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } if (window.BG3_SYNC) window.BG3_SYNC.changed(); };
   const R = () => S.routes[S.current] || S.routes[0];
   let linking = false, picked = null, focus = null;
 
@@ -400,5 +400,11 @@
     e.target.value = '';
   };
   window.addEventListener('resize', drawLines);
+  // Accès pour sync.js : seules les routes et les liens sont synchronisés, pas les réglages d'affichage.
+  window.BG3_APP = {
+    data: () => ({ routes: S.routes, links: S.links }),
+    load: (d) => { if (!d || !Array.isArray(d.routes) || !d.routes.length) return; const id = (R() || {}).id; S.routes = d.routes; S.links = Array.isArray(d.links) ? d.links : [];
+      const i = S.routes.findIndex((r) => r.id === id); S.current = i >= 0 ? i : 0; focus = null; picked = null; update(); },
+  };
   update();
 })();
