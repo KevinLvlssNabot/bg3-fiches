@@ -114,6 +114,12 @@
   .src { border-bottom: 1px dotted var(--soft); cursor: help; width: fit-content; }
   .spellMine { margin: 0 0 4px; }
   #syncDlg input { margin: 6px 0; }
+  .featCard.pick { cursor: pointer; }
+  .featCard.pick:hover { border-color: var(--ink); }
+  .featCard.chosen { border-left: 4px solid #6a1b9a; background: #f3ecf8; }
+  .featCard .k { font-size: 10px; text-transform: uppercase; color: var(--soft); margin-left: 4px; }
+  body.filtering .featCard.miss { opacity: .22; }
+  #illBtn { border-left: 5px solid #6a1b9a; }
 </style>
 </head>
 <body>
@@ -135,6 +141,7 @@
   <select id="subraceSel"></select>
   <div id="steps"></div>
   <span id="addBtns" class="row"></span>
+  <button id="illBtn" hidden></button>
 </section>
 
 <div class="layout">
@@ -147,6 +154,7 @@
     <div id="tagbar" class="row" style="margin-bottom:8px"></div>
     <div id="visible" class="row" style="margin-bottom:8px"></div>
     <div id="gridWrap"><div id="grid"></div><svg id="lines"></svg></div>
+    <div id="illithid"></div>
     <div id="feats"></div>
     <p class="muted">Source des données : <a href="https://bg3.wiki" target="_blank" rel="noopener">bg3.wiki</a>, relevé du 27/11/2026. Le nom anglais d'un élément s'affiche au survol. ◆ = élément de sous-classe.</p>
   </main>
@@ -183,6 +191,7 @@
 <script src="spells-0-1.js"></script>
 <script src="spells-2-3.js"></script>
 <script src="spells-4-6.js"></script>
+<script src="illithid.js"></script>
 <script src="links.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>

@@ -127,14 +127,36 @@
       h('div', { class: 'featGrid' }, list.map(([en, fr, desc, tags]) => h('div', { class: 'featCard' }, h('b', { title: en }, fr || en), pills(tags), h('span', { class: 'd' + (desc ? '' : ' missing') }, desc || 'Effet non relevé. Voir le wiki.'))))));
   }
 
+  // ---------- pouvoirs illithids ----------
+  // r.illithid = [noms anglais des pouvoirs choisis pour la route]
+  const illPicks = (r) => { if (!Array.isArray(r.illithid)) r.illithid = []; return (D.illithid || []).filter((p) => r.illithid.includes(p[0])); };
+  function renderIllithid() {
+    const list = D.illithid || [], box = $('#illithid'), btn = $('#illBtn'), r = R();
+    if (!list.length) { box.replaceChildren(); btn.hidden = true; return; }
+    const mine = illPicks(r);
+    btn.hidden = false; btn.textContent = 'Pouvoirs illithids : ' + mine.length;
+    btn.onclick = () => { const d = box.querySelector('details'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+    const wasOpen = box.querySelector('details') ? box.querySelector('details').open : false;
+    const card = (p) => { const on = r.illithid.includes(p[0]); return h('div', { class: 'featCard pick' + (on ? ' chosen' : '') + (filtering() ? (hit(p[3]) ? ' hit' : ' miss') : ''), title: on ? 'Cliquer pour retirer ce pouvoir' : 'Cliquer pour choisir ce pouvoir',
+      onclick: () => { r.illithid = on ? r.illithid.filter((x) => x !== p[0]) : [...r.illithid, p[0]]; update(); } },
+      h('b', { title: p[0] }, (on ? '✔ ' : '') + (p[1] || p[0])), h('span', { class: 'k' }, p[5] || ''), pills(p[3]), h('span', { class: 'd' + (p[2] ? '' : ' missing') }, p[2] || 'Effet non relevé. Voir le wiki.')); };
+    const group = (tier) => list.filter((p) => p[4] === tier);
+    box.replaceChildren(h('details', { class: 'featsBox', open: wasOpen || (filtering() && list.some((p) => hit(p[3]))) ? '' : null },
+      h('summary', {}, 'Pouvoirs illithids (' + mine.length + ' choisi' + (mine.length > 1 ? 's' : '') + ' sur ' + list.length + ')'),
+      h('div', { class: 'muted' }, 'Cliquer sur un pouvoir pour le choisir pour cette route. Chaque pouvoir coûte un parasite.'),
+      h('h3', { style: 'font-size:13px;margin-top:8px' }, 'Pouvoirs de base (' + group('base').length + ')'), h('div', { class: 'featGrid' }, group('base').map(card)),
+      h('h3', { style: 'font-size:13px;margin-top:10px' }, 'Pouvoirs d\'élite — après la transformation en demi-illithid (' + group('elite').length + ')'), h('div', { class: 'featGrid' }, group('elite').map(card))));
+  }
+
   function routeTags(r, cn, race, sr) {
     const count = {};
     for (const [id, f] of F) if (hasF(r, id, cn)) for (const t of [...f.tags, ...pickedTags(id, f)]) count[t] = (count[t] || 0) + 1;
     for (const f of [...race.features, ...(sr ? sr.features : [])]) for (const t of f[3] || []) count[t] = (count[t] || 0) + 1;
     for (const g of gainedSpells(r, cn)) for (const t of g.spell[5] || []) count[t] = (count[t] || 0) + 1;
+    for (const p of illPicks(r)) for (const t of p[3] || []) count[t] = (count[t] || 0) + 1;
     const ids = Object.keys(count).sort((a, b) => count[b] - count[a]);
     return ids.length ? h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Post-it de la route'), h('span', { class: 'pills' }, ids.map((t) => pill(t, count[t]))),
-      h('div', { class: 'muted' }, 'Les options, les dons et les sorts choisis sont comptés.')) : null;
+      h('div', { class: 'muted' }, 'Les options, les dons, les sorts et les pouvoirs illithids choisis sont comptés.')) : null;
   }
 
   // ---------- route ----------
@@ -357,6 +379,8 @@
       (() => { const g = gainedSpells(r, cn); if (!g.length) return null; const by = {};
         for (const x of g) { const k = x.cls.fr + ' · ' + (x.spell[2] === 0 ? 'sorts mineurs' : 'niveau ' + x.spell[2]); (by[k] = by[k] || []).push(x.spell[1] || x.spell[0]); }
         return h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Sorts choisis (' + g.length + ')'), h('ul', {}, Object.keys(by).sort().map((k) => h('li', {}, h('b', {}, k + ' : '), by[k].sort().join(', '))))); })(),
+      (() => { const m = illPicks(r); return m.length ? h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Pouvoirs illithids (' + m.length + ')'),
+        h('div', {}, m.map((p) => p[1] || p[0]).join(', ')), m.some((p) => p[4] === 'elite') ? h('div', { class: 'muted' }, 'La route contient un pouvoir d\'élite : elle demande la transformation en demi-illithid.') : null) : null; })(),
       routeTags(r, cn, race, sr),
       h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Race : ' + (sr ? sr.fr || sr.name : race.fr || race.name) + ' · vitesse ' + race.speed),
       h('ul', {}, [...race.features, ...(sr ? sr.features : [])].map(([n, d, fr, tg]) => h('li', {}, h('b', { title: n }, fr || n), ' — ', h('span', { class: 'muted' }, d), pills(tg))))].filter(Boolean));
@@ -371,7 +395,7 @@
 
   function update() {
     if (!Array.isArray(S.tagFilter)) S.tagFilter = [];
-    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderBilan(); renderNotes(); renderLinks();
+    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderBilan(); renderNotes(); renderLinks();
     document.body.classList.toggle('filtering', filtering());
     document.body.classList.toggle('linking', linking);
     $('#linkBtn').classList.toggle('on', linking); $('#linesBtn').classList.toggle('on', S.showLines);
