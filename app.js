@@ -122,6 +122,13 @@
     // Par classe affichée : le socle, plus la sous-classe choisie. Sans sous-classe choisie, toutes les sous-classes comptent.
     const subs = R().subs || {};
     for (const f of F.values()) if (cols.some((c) => c.id === f.cls) && (!f.sub || !subs[f.cls] || subs[f.cls] === f.sub)) { bump(f.tags); f.options.forEach((o) => bump(o[3])); }
+    // Les sorts disponibles comptent aussi, cochés ou non : la barre montre ce qui existe dans la classe.
+    const all = D.spells || [];
+    const spellsOf = (type, listId) => { const lv = new Set(Object.values(UNLOCK[type] || {}).flat()); for (const sp of all) if (lv.has(sp[2]) && sp[6].includes(listId)) bump(sp[5]); };
+    for (const c of cols) {
+      if (c.caster) spellsOf(c.caster, c.id);
+      for (const sub of c.subclasses) if (sub.caster === 'third' && (!subs[c.id] || subs[c.id] === sub.id)) spellsOf('third', all.some((x) => x[6].includes(sub.id)) ? sub.id : 'wizard');
+    }
     $('#tagbar').replaceChildren(
       ...[...TAGS.values()].map((t) => h('button', { class: 'pill big' + (S.tagFilter.includes(t.id) ? ' on' : ''), style: '--t:' + t.color, title: t.label,
         onclick: () => { S.tagFilter = S.tagFilter.includes(t.id) ? S.tagFilter.filter((x) => x !== t.id) : [...S.tagFilter, t.id]; update(); } }, short(t) + ' ' + (count[t.id] || 0))),
