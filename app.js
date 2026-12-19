@@ -56,10 +56,15 @@
       h('details', { class: 'opts', open: openOpts.has(id) || (filtering() && f.options.some((o) => hit(o[3]))) ? '' : null, onclick: (e) => e.stopPropagation(),
         ontoggle: (e) => { if (e.target.open) openOpts.add(id); else openOpts.delete(id); requestAnimationFrame(drawLines); } },
         h('summary', {}, f.options.length + ' options' + (mine.length ? ' · ' + mine.length + ' choisie' + (mine.length > 1 ? 's' : '') : ' · cliquer pour choisir')), f.options.map((o) => optNode(id, o, false)))); };
-  const featPick = (id, f) => { if (f.kind !== 'don' || !(D.feats || []).length) return null; const cur = picksOf(id)[0], ft = D.feats.find((x) => x[0] === cur);
+  const REPEAT_FEATS = ['Ability Improvement'];
+  // Dons déjà pris dans les niveaux obtenus de la route : { nom anglais: ['Guerrier 4', ...] }. `except` ignore une case.
+  const takenFeats = (r, except) => { const cn = counts(r), m = {};
+    for (const [sid, names] of Object.entries(r.picks || {})) { const sf = F.get(sid); if (!sf || sf.kind !== 'don' || sid === except || !names[0] || !hasF(r, sid, cn)) continue; (m[names[0]] = m[names[0]] || []).push(cls(sf.cls).fr + ' ' + sf.level); }
+    return m; };
+  const featPick = (id, f) => { if (f.kind !== 'don' || !(D.feats || []).length) return null; const cur = picksOf(id)[0], ft = D.feats.find((x) => x[0] === cur), taken = takenFeats(R(), id);
     return h('div', { onclick: (e) => e.stopPropagation() },
       h('select', { class: 'featSel', onchange: (e) => { const r = R(); picksOf(id); if (e.target.value) r.picks[id] = [e.target.value]; else delete r.picks[id]; if (r.featStats) delete r.featStats[id]; update(); } },
-        h('option', { value: '' }, 'Choisir un don…'), D.feats.map((x) => h('option', { value: x[0], selected: x[0] === cur ? '' : null }, x[1] || x[0]))),
+        h('option', { value: '' }, 'Choisir un don…'), D.feats.map((x) => { const used = taken[x[0]] && !REPEAT_FEATS.includes(x[0]) && x[0] !== cur; return h('option', { value: x[0], selected: x[0] === cur ? '' : null, disabled: used ? '' : null }, (x[1] || x[0]) + (used ? ' (déjà pris : ' + taken[x[0]].join(', ') + ')' : '')); })),
       ft ? h('div', { class: 'opt chosen' }, pills(ft[3]), h('span', { class: 'd' }, ft[2] || 'Effet non relevé. Voir le wiki.')) : null,
       ft && ft[4] && ft[4].asi && !(Array.isArray(ft[4].asi.among) && ft[4].asi.among.length === 1) ? h('div', { class: 'asi' }, Array.from({ length: ft[4].asi.points }, (_, i) => {
         const allowed = ft[4].asi.among === 'any' ? AB.map((a) => a[0]) : ft[4].asi.among, val = ((R().featStats || {})[id] || [])[i] || '';
@@ -257,6 +262,7 @@
     $('#mini').replaceChildren(...AB.map(([k, name, abbr]) => h('span', { title: name + ' ' + v.total[k] }, abbr + ' ', h('b', {}, sign(v.mod[k])))), h('span', { class: 'mhp' }, 'PV ', h('b', {}, v.hp != null ? String(v.hp) : '—')));
     const al = v.warn.slice();
     if (!v.raw && v.spent > 27) al.push('Achat de points : ' + v.spent + ' sur 27. Il y a trop de points.');
+    for (const [en, where] of Object.entries(takenFeats(r))) if (where.length > 1 && !REPEAT_FEATS.includes(en)) { const ft = (D.feats || []).find((x) => x[0] === en); al.push('Le don « ' + ((ft && ft[1]) || en) + ' » est choisi ' + where.length + ' fois (' + where.join(', ') + '). Un don se prend une seule fois.'); }
     const miss = order.filter((c) => cn[c.id] >= c.subclassLevel && !r.subs[c.id]);
     if (miss.length) al.push('Sous-classe à choisir : ' + miss.map((c) => c.fr).join(', ') + '.');
     $('#alerts').replaceChildren(...al.map((t) => h('div', { class: 'alert' }, t)));
@@ -307,15 +313,29 @@
       h('h3', { style: 'font-size:13px;margin-top:10px' }, 'Pouvoirs d\'élite — après la transformation en demi-illithid (' + group('elite').length + ')'), h('div', { class: 'featGrid' }, group('elite').map(card))));
   }
 
+  let openTag = null;   // post-it de la route dont l'origine est affichée (affichage seulement)
   function routeTags(r, cn, race, sr) {
-    const count = {};
-    for (const [id, f] of F) if (hasF(r, id, cn)) for (const t of [...f.tags, ...pickedTags(id, f)]) count[t] = (count[t] || 0) + 1;
-    for (const f of [...race.features, ...(sr ? sr.features : [])]) for (const t of f[3] || []) count[t] = (count[t] || 0) + 1;
-    for (const g of gainedSpells(r, cn)) for (const t of g.spell[5] || []) count[t] = (count[t] || 0) + 1;
-    for (const p of illPicks(r)) for (const t of p[3] || []) count[t] = (count[t] || 0) + 1;
-    const ids = Object.keys(count).sort((a, b) => count[b] - count[a]);
-    return ids.length ? h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Post-it de la route'), h('span', { class: 'pills' }, ids.map((t) => pill(t, count[t]))),
-      h('div', { class: 'muted' }, 'Les options, les dons, les sorts et les pouvoirs illithids choisis sont comptés.')) : null;
+    const src = {};
+    const put = (tags, label) => { for (const t of new Set(tags || [])) (src[t] = src[t] || []).push(label); };
+    for (const [id, f] of F) { if (!hasF(r, id, cn)) continue;
+      const c = cls(f.cls), sub = f.sub && c.subclasses.find((x) => x.id === f.sub), where = c.fr + ' ' + f.level + (sub ? ' (' + (sub.fr || sub.name) + ')' : '');
+      put(f.tags, where + ' · ' + f.fr);
+      const p = picksOf(id);
+      if (f.kind === 'don') { for (const x of (D.feats || [])) if (p.includes(x[0])) put(x[3], where + ' · don ' + (x[1] || x[0])); }
+      else for (const o of f.options) if (p.includes(o[0])) put(o[3], where + ' · ' + f.fr + ' : ' + (o[1] || o[0])); }
+    for (const [n, , fr, tg] of race.features) put(tg, 'Race ' + (race.fr || race.name) + ' · ' + (fr || n));
+    if (sr) for (const [n, , fr, tg] of sr.features) put(tg, 'Race ' + (sr.fr || sr.name) + ' · ' + (fr || n));
+    for (const g of gainedSpells(r, cn)) put(g.spell[5], 'Sort de ' + g.cls.fr + ' · ' + (g.spell[1] || g.spell[0]));
+    for (const p of illPicks(r)) put(p[3], 'Pouvoir illithid · ' + (p[1] || p[0]));
+    const ids = Object.keys(src).sort((a, b) => src[b].length - src[a].length);
+    if (!ids.length) return null;
+    if (openTag && !src[openTag]) openTag = null;
+    return h('div', {}, h('h3', { style: 'margin-top:10px;font-size:13px' }, 'Post-it de la route'),
+      h('div', { class: 'pills rel' }, ids.map((t) => { const tg = TAGS.get(t); if (!tg) return null;
+        return h('span', { class: 'pw' + (openTag === t ? ' open' : '') },
+          h('button', { class: 'pill', style: '--t:' + tg.color, 'aria-expanded': openTag === t ? 'true' : 'false', onclick: () => { openTag = openTag === t ? null : t; update(); } }, short(tg) + ' ×' + src[t].length),
+          h('div', { class: 'pop', role: 'tooltip' }, h('b', {}, tg.label), h('ul', {}, src[t].map((x) => h('li', {}, x))))); })),
+      h('div', { class: 'muted' }, 'Survoler ou toucher un post-it pour voir son origine. Les options, les dons, les sorts et les pouvoirs illithids choisis sont comptés.'));
   }
 
   // ---------- route ----------
