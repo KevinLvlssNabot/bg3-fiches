@@ -165,7 +165,8 @@
         if (x.asi) {
           if (chosen.length < x.asi.points) warn.push(where + ' : choisir la caractéristique dans la case du don.');
           const before = Object.assign({}, cur);
-          for (const k of chosen.slice(0, x.asi.points)) { if (cur[k] >= 20) { warn.push(where + ' : ' + AB.find((a) => a[0] === k)[2] + ' est déjà à 20. Un don ne dépasse pas 20.'); continue; } cur[k]++; feat[k]++; }
+          const late = ['Durable', 'Heavily Armoured', 'Heavy Armour Master', 'Resilient'].includes(ft[0]);
+          for (const k of chosen.slice(0, x.asi.points)) { if (cur[k] + (late ? (+(st.misc || {})[k] || 0) : 0) >= 20) { warn.push(where + ' : ' + AB.find((a) => a[0] === k)[2] + ' est déjà à 20. Un don ne dépasse pas 20.'); continue; } cur[k]++; feat[k]++; }
           const ch = AB.filter((a) => cur[a[0]] !== before[a[0]]).map((a) => a[2] + ' ' + before[a[0]] + ' → ' + cur[a[0]]);
           if (ch.length) events.push(where + ' : ' + ch.join(', '));
         }
@@ -200,7 +201,7 @@
     const dcs = order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]), k = CAST[c.id] || (sub && sub.caster === 'third' ? 'int' : null); return k ? c.fr + ' ' + (8 + v.pb + v.mod[k]) + ' (' + AB.find((a) => a[0] === k)[2] + ')' : null; }).filter(Boolean);
     const saveFeats = [...F].filter(([id, f]) => hasF(r, id, cn) && f.tags.includes('sauvegardes'));
     const whoLine = who ? (() => { const c0 = cls(who.cls), d = who.base || who.scores, same = !d || (AB.every(([k]) => (st.base[k] || 8) === d[k]) && (st.plus2 || null) === (who.plus2 || null) && (st.plus1 || null) === (who.plus1 || null));
-      const respec = !same || (r.steps[0] && r.steps[0] !== who.cls);
+      const respec = !same || (r.steps[0] && r.steps[0] !== who.cls) || (c0 && c0.subclassLevel === 1 && who.sub && r.subs[who.cls] && r.subs[who.cls] !== who.sub);
       return h('div', { class: 'muted' }, h('b', {}, who.name), ' — classe d\'origine : ' + (c0 ? c0.fr : who.cls) + '. La race ne change pas.', who.note ? ' ' + who.note : '', d ? '' : ' Le wiki ne donne pas ses scores d\'origine : saisir les scores à la main.',
         respec ? h('div', { class: 'warn' }, 'Cette route est différente du personnage d\'origine : elle demande une respécialisation au camp (100 po).') : null,
         same ? null : h('button', { class: 'act', onclick: () => { loadWho(r, who); update(); } }, 'Reprendre la répartition d\'origine')); })() : null;
@@ -225,7 +226,11 @@
   function loadWho(r, c) {
     const misc = (r.stats && r.stats.misc) || {};
     r.race = c.race; r.subrace = c.subrace || '';
-    if (!c.base && !c.scores) return;
+    if (!c.base && !c.scores) {
+      const st = r.stats, isPreset = st && (D.characters || []).some((x) => { const d = x.base || x.scores; return d && AB.every(([k]) => (st.base[k] || 8) === d[k]) && (st.plus2 || null) === (x.plus2 || null) && (st.plus1 || null) === (x.plus1 || null); });
+      if (isPreset) { if (Object.keys(misc).length) r.stats = Object.assign(defStats(), { misc }); else delete r.stats; }
+      return;
+    }
     r.stats = c.base ? { base: Object.assign({}, c.base), plus2: c.plus2, plus1: c.plus1, misc } : { base: Object.assign({}, c.scores), plus2: null, plus1: null, misc, raw: true };
     r.race = c.race; r.subrace = c.subrace || '';
   }

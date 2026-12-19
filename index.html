@@ -32,7 +32,7 @@
   .step.drop { outline: 2px solid var(--ink); }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; padding: 16px; align-items: start; }
-  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  @media (max-width: 1000px) { .layout { grid-template-columns: minmax(0, 1fr); } aside { position: static; max-height: none; overflow: visible; } }
 
   #gridWrap { position: relative; overflow-x: auto; overflow-y: hidden; }
   #grid { display: grid; grid-template-columns: 34px repeat(var(--cols), minmax(210px, 1fr)); gap: 8px; }
