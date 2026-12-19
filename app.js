@@ -115,7 +115,7 @@
     const cols = shown(), count = {};
     const bump = (tags) => { for (const t of new Set(tags || [])) count[t] = (count[t] || 0) + 1; };
     for (const f of F.values()) if (cols.some((c) => c.id === f.cls)) { bump(f.tags); f.options.forEach((o) => bump(o[3])); }
-    $('#tagbar').replaceChildren(h('span', { class: 'muted' }, 'Post-it :'),
+    $('#tagbar').replaceChildren(
       ...[...TAGS.values()].map((t) => h('button', { class: 'pill big' + (S.tagFilter.includes(t.id) ? ' on' : ''), style: '--t:' + t.color, title: t.label,
         onclick: () => { S.tagFilter = S.tagFilter.includes(t.id) ? S.tagFilter.filter((x) => x !== t.id) : [...S.tagFilter, t.id]; update(); } }, short(t) + ' ' + (count[t.id] || 0))),
       ...(filtering() ? [h('button', { onclick: () => { S.tagFilter = []; update(); } }, 'Effacer le filtre')] : []));
@@ -238,6 +238,40 @@
     ].filter(Boolean));
   }
 
+  const narrow = () => window.matchMedia('(max-width: 1180px)').matches;
+  let tab = narrow() ? null : 'fiche';   // onglet ouvert dans la colonne de droite (affichage seulement)
+  function renderSheet() {
+    const r = R(), v = statView(r), cn = counts(r), order = [...new Set(r.steps)].map(cls).filter(Boolean);
+    const open = () => { tab = 'fiche'; update(); $('aside').scrollIntoView({ block: narrow() ? 'start' : 'nearest', behavior: 'smooth' }); };
+    const box = ([k, name, abbr]) => { const p = v.saveProf.has(k); return h('button', { class: 'ab' + (p ? ' prof' : ''), onclick: open,
+      title: name + ' ' + v.total[k] + ', modificateur ' + sign(v.mod[k]) + '. Jet de sauvegarde ' + sign(v.save[k]) + (p ? ' (maîtrisé)' : '') + '. Cliquer pour modifier.' },
+      h('span', { class: 'abN' }, abbr), h('span', { class: 'abM' }, sign(v.mod[k])), h('span', { class: 'abS' }, String(v.total[k])), h('span', { class: 'abV' }, 'sauv. ' + sign(v.save[k]) + (p ? ' ●' : ''))); };
+    const dcs = order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]), k = CAST[c.id] || (sub && sub.caster === 'third' ? 'int' : null); return k ? c.fr + ' ' + (8 + v.pb + v.mod[k]) : null; }).filter(Boolean);
+    $('#abil').replaceChildren(...AB.map(box),
+      h('button', { class: 'ab hp', onclick: open, title: v.hp != null ? 'Points de vie : ' + v.hpParts.join(' ; ') : 'Ajouter un niveau pour calculer les points de vie.' },
+        h('span', { class: 'abN' }, 'Points de vie'), h('span', { class: 'abM' }, v.hp != null ? String(v.hp) : '—'), h('span', { class: 'abS' }, 'niveau ' + r.steps.length + ' sur ' + MAX)),
+      h('div', { class: 'abInfo' },
+        h('div', {}, order.length ? order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]); return h('span', { class: 'cls', style: '--c:' + c.color }, c.fr + ' ' + cn[c.id] + (sub ? ', ' + (sub.fr || sub.name) : '')); }) : h('span', { class: 'muted' }, 'Route vide : ajouter un niveau avec le « + » d\'une classe.')),
+        h('div', {}, 'Bonus de maîtrise ', h('b', {}, sign(v.pb))),
+        dcs.length ? h('div', {}, 'DD des sorts ', h('b', {}, dcs.join(', '))) : null));
+    const al = v.warn.slice();
+    if (!v.raw && v.spent > 27) al.push('Achat de points : ' + v.spent + ' sur 27. Il y a trop de points.');
+    const miss = order.filter((c) => cn[c.id] >= c.subclassLevel && !r.subs[c.id]);
+    if (miss.length) al.push('Sous-classe à choisir : ' + miss.map((c) => c.fr).join(', ') + '.');
+    $('#alerts').replaceChildren(...al.map((t) => h('div', { class: 'alert' }, t)));
+    $('#alerts').hidden = !al.length;
+  }
+
+  function renderTabs() {
+    const r = R(), nConf = SUG.filter((l) => l.type === 'conflit' && onSheet(l.a) && onSheet(l.b)).length;
+    const T = [['fiche', 'Fiche'], ['notes', 'Notes'], ['liens', 'Liens'], ['regles', 'Règles']];
+    $('#tabs').replaceChildren(...T.map(([id, label]) => h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', title: tab === id ? 'Replier ce panneau' : 'Ouvrir ce panneau', onclick: () => { tab = tab === id ? null : id; update(); } },
+      label, id === 'liens' && nConf ? h('span', { class: 'badge', title: nConf + ' conflit' + (nConf > 1 ? 's' : '') + ' entre les fiches affichées' }, String(nConf)) : null,
+      id === 'notes' && r.notes ? h('span', { class: 'muted', title: 'Cette route a des notes' }, ' ✎') : null)));
+    for (const p of document.querySelectorAll('aside [data-tab]')) p.hidden = p.dataset.tab !== tab;
+    $('.tabBody').hidden = !tab;
+  }
+
   // Charge la répartition d'origine d'un personnage recrutable dans la route.
   function loadWho(r, c) {
     const misc = (r.stats && r.stats.misc) || {};
@@ -301,24 +335,35 @@
     if (!race.subraces.length) r.subrace = '';
   }
 
+  let selStep = null;   // étape sélectionnée dans la piste (affichage seulement, pas dans la route)
   function renderRoute() {
-    const r = R(), seen = {}, box = $('#steps');
-    const kids = [];
+    const r = R(), seen = {}, kids = [];
+    if (selStep != null && selStep >= r.steps.length) selStep = null;
     for (let i = 0; i < MAX; i++) {
       const c = r.steps[i] && cls(r.steps[i]);
-      if (!c) { kids.push(h('div', { class: 'step' }, h('div', { class: 'n' }, 'Niv. ' + (i + 1)))); continue; }
+      if (!c) { kids.push(h('div', { class: 'step' }, h('span', { class: 'n' }, 'Niv. ' + (i + 1)))); continue; }
       seen[c.id] = (seen[c.id] || 0) + 1;
-      kids.push(h('div', {
-        class: 'step full', style: '--c:' + c.color, draggable: 'true', title: 'Glisser pour changer l\'ordre',
+      kids.push(h('button', {
+        class: 'step full' + (selStep === i ? ' sel' : ''), style: '--c:' + c.color, draggable: 'true',
+        title: 'Niveau ' + (i + 1) + ' : ' + c.fr + ' ' + seen[c.id] + '. Cliquer pour déplacer ou retirer ce niveau. Glisser pour changer l\'ordre.',
+        onclick: () => { selStep = selStep === i ? null : i; update(); },
         ondragstart: (e) => e.dataTransfer.setData('text/plain', String(i)),
         ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add('drop'); },
         ondragleave: (e) => e.currentTarget.classList.remove('drop'),
-        ondrop: (e) => { e.preventDefault(); const from = +e.dataTransfer.getData('text/plain'); if (!Number.isNaN(from)) { const [m] = r.steps.splice(from, 1); r.steps.splice(i, 0, m); update(); } },
-      }, h('div', { class: 'n' }, 'Niv. ' + (i + 1)), h('div', {}, c.fr + ' ' + seen[c.id]),
-        h('button', { class: 'x', title: 'Retirer ce niveau', onclick: () => { r.steps.splice(i, 1); update(); } }, '×')));
+        ondrop: (e) => { e.preventDefault(); const from = +e.dataTransfer.getData('text/plain'); if (!Number.isNaN(from)) { const [m] = r.steps.splice(from, 1); r.steps.splice(i, 0, m); selStep = null; update(); } },
+      }, h('span', { class: 'n' }, 'Niv. ' + (i + 1)), h('span', { class: 'c' }, c.fr), h('span', { class: 'cl' }, String(seen[c.id]))));
     }
-    box.replaceChildren(...kids);
-    $('#addBtns').replaceChildren(...D.classes.map((c) => h('button', { style: 'border-left:5px solid ' + c.color, disabled: r.steps.length >= MAX ? '' : null, onclick: () => { r.steps.push(c.id); update(); } }, '+ ' + c.fr)));
+    $('#steps').replaceChildren(...kids);
+    const tools = $('#stepTools');
+    if (selStep == null) { tools.replaceChildren(); tools.hidden = true; return; }
+    const i = selStep, c = cls(r.steps[i]);
+    const move = (d) => { const j = i + d; if (j < 0 || j >= r.steps.length) return; const [m] = r.steps.splice(i, 1); r.steps.splice(j, 0, m); selStep = j; update(); };
+    tools.hidden = false;
+    tools.replaceChildren(h('b', {}, 'Niveau ' + (i + 1) + ' : ' + (c ? c.fr : '')),
+      h('button', { disabled: i === 0 ? '' : null, onclick: () => move(-1) }, '◀ Plus tôt'),
+      h('button', { disabled: i === r.steps.length - 1 ? '' : null, onclick: () => move(1) }, 'Plus tard ▶'),
+      h('button', { class: 'danger', onclick: () => { r.steps.splice(i, 1); selStep = null; update(); } }, 'Retirer ce niveau'),
+      h('button', { onclick: () => { selStep = null; update(); } }, 'Fermer'));
   }
 
   // Un élément est « sur les fiches » si sa classe est affichée et sa sous-classe choisie.
@@ -343,14 +388,19 @@
     const r = R(), cn = counts(r), g = $('#grid'), kids = [h('div')];
     const cols = shown();
     g.style.setProperty('--cols', cols.length);
-    $('#visible').replaceChildren(h('span', { class: 'muted' }, 'Fiches affichées :'), ...D.classes.map((c) => h('button', { class: cols.includes(c) ? 'on' : '', style: 'border-left:5px solid ' + c.color, title: r.steps.includes(c.id) ? 'Classe dans la route : toujours affichée' : '', onclick: () => { S.visible = S.visible.includes(c.id) ? S.visible.filter((x) => x !== c.id) : [...S.visible, c.id]; update(); } }, c.fr)));
+    const full = r.steps.length >= MAX;
+    $('#visible').replaceChildren(...D.classes.map((c) => { const n = cn[c.id] || 0, on = cols.includes(c);
+      return h('span', { class: 'cchip' + (on ? ' on' : ''), style: '--c:' + c.color },
+        h('button', { class: 'vis', 'aria-pressed': on ? 'true' : 'false', title: n ? c.fr + ' est dans la route : sa fiche reste affichée.' : (on ? 'Masquer la fiche ' : 'Afficher la fiche ') + c.fr,
+          onclick: () => { S.visible = S.visible.includes(c.id) ? S.visible.filter((x) => x !== c.id) : [...S.visible, c.id]; update(); } }, c.fr, n ? h('b', {}, ' ' + n) : null),
+        h('button', { class: 'addLvl', 'data-add': c.id, disabled: full ? '' : null, title: 'Ajouter un niveau de ' + c.fr + ' à la route', 'aria-label': 'Ajouter un niveau de ' + c.fr, onclick: () => { r.steps.push(c.id); update(); } }, '+')); }));
     for (const c of cols) {
       const sub = c.subclasses.find((s) => s.id === r.subs[c.id]);
       kids.push(h('div', { class: 'head', style: '--c:' + c.color },
         h('h2', {}, c.fr, ' ', h('span', { class: 'meta' }, '(' + c.name + ')')),
         h('div', { class: 'meta' }, c.primary + ' · sous-classe au niveau ' + c.subclassLevel + ' · ', h('a', { href: c.source, target: '_blank', rel: 'noopener' }, 'wiki')),
         h('div', { class: 'meta' }, sub ? h('b', {}, '◆ ' + (sub.fr || sub.name)) : 'Sous-classe : à choisir dans la case du niveau ' + c.subclassLevel),
-        c.note ? h('div', { class: 'warn' }, '⚠ ' + c.note) : null));
+        c.note ? h('details', { class: 'chk' }, h('summary', {}, 'Points à vérifier sur le wiki'), h('div', { class: 'muted' }, c.note)) : null));
     }
     for (let lv = 1; lv <= MAX; lv++) {
       kids.push(h('div', { class: 'lvl' }, lv));
@@ -524,10 +574,12 @@
   function update() {
     if (!Array.isArray(S.tagFilter)) S.tagFilter = [];
     const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
-    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderStats(); renderBilan(); renderNotes(); renderLinks();
+    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderStats(); renderSheet(); renderBilan(); renderNotes(); renderLinks(); renderTabs();
     document.body.classList.toggle('filtering', filtering());
     document.body.classList.toggle('linking', linking);
     $('#linkBtn').classList.toggle('on', linking); $('#linesBtn').classList.toggle('on', S.showLines);
+    $('#tagbar').hidden = S.showTags !== true && !filtering(); $('#tagBtn').classList.toggle('on', !$('#tagbar').hidden);
+    document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px');
     $('#hint').textContent = picked ? 'Cliquer sur le deuxième élément.' : 'Cliquer sur le premier élément.';
     if (focusKey) { const el = document.querySelector('[data-f="' + focusKey.replace(/"/g, '') + '"]'); if (el) el.focus(); }
     requestAnimationFrame(drawLines);
@@ -552,6 +604,9 @@
   };
   $('#raceSel').onchange = (e) => { R().race = e.target.value; R().subrace = ''; update(); };
   $('#subraceSel').onchange = (e) => { R().subrace = e.target.value; update(); };
+  $('#tagBtn').onclick = () => { S.showTags = $('#tagbar').hidden; update(); };
+  for (const m of document.querySelectorAll('details.menu')) m.querySelector('.menuList').addEventListener('click', () => { m.open = false; });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px'); requestAnimationFrame(drawLines); });
   $('#linkBtn').onclick = () => { linking = !linking; picked = null; update(); };
   $('#linesBtn').onclick = () => { S.showLines = !S.showLines; update(); };
   $('#exportBtn').onclick = () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })), download: 'fiches-bg3.json' }); a.click(); };
