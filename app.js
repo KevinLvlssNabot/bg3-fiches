@@ -254,6 +254,7 @@
         h('div', {}, order.length ? order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]); return h('span', { class: 'cls', style: '--c:' + c.color }, c.fr + ' ' + cn[c.id] + (sub ? ', ' + (sub.fr || sub.name) : '')); }) : h('span', { class: 'muted' }, 'Route vide : ajouter un niveau avec le « + » d\'une classe.')),
         h('div', {}, 'Bonus de maîtrise ', h('b', {}, sign(v.pb))),
         dcs.length ? h('div', {}, 'DD des sorts ', h('b', {}, dcs.join(', '))) : null));
+    $('#mini').replaceChildren(...AB.map(([k, name, abbr]) => h('span', { title: name + ' ' + v.total[k] }, abbr + ' ', h('b', {}, sign(v.mod[k])))), h('span', { class: 'mhp' }, 'PV ', h('b', {}, v.hp != null ? String(v.hp) : '—')));
     const al = v.warn.slice();
     if (!v.raw && v.spent > 27) al.push('Achat de points : ' + v.spent + ' sur 27. Il y a trop de points.');
     const miss = order.filter((c) => cn[c.id] >= c.subclassLevel && !r.subs[c.id]);
@@ -578,7 +579,7 @@
     document.body.classList.toggle('filtering', filtering());
     document.body.classList.toggle('linking', linking);
     $('#linkBtn').classList.toggle('on', linking); $('#linesBtn').classList.toggle('on', S.showLines);
-    $('#tagbar').hidden = S.showTags !== true && !filtering(); $('#tagBtn').classList.toggle('on', !$('#tagbar').hidden);
+    $('#tagbar').hidden = S.showTags !== true && !filtering(); $('#tagBtn').classList.toggle('on', !$('#tagbar').hidden); $('#tagBtn').textContent = filtering() ? 'Effacer le filtre (' + S.tagFilter.length + ')' : 'Filtrer par thème';
     document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px');
     $('#hint').textContent = picked ? 'Cliquer sur le deuxième élément.' : 'Cliquer sur le premier élément.';
     if (focusKey) { const el = document.querySelector('[data-f="' + focusKey.replace(/"/g, '') + '"]'); if (el) el.focus(); }
@@ -604,7 +605,7 @@
   };
   $('#raceSel').onchange = (e) => { R().race = e.target.value; R().subrace = ''; update(); };
   $('#subraceSel').onchange = (e) => { R().subrace = e.target.value; update(); };
-  $('#tagBtn').onclick = () => { S.showTags = $('#tagbar').hidden; update(); };
+  $('#tagBtn').onclick = () => { if (filtering()) { S.tagFilter = []; S.showTags = false; } else S.showTags = $('#tagbar').hidden; update(); };
   for (const m of document.querySelectorAll('details.menu')) m.querySelector('.menuList').addEventListener('click', () => { m.open = false; });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px'); requestAnimationFrame(drawLines); });
   $('#linkBtn').onclick = () => { linking = !linking; picked = null; update(); };
@@ -617,7 +618,7 @@
     catch (err) { alert('Fichier non valide.'); }
     e.target.value = '';
   };
-  window.addEventListener('resize', drawLines);
+  window.addEventListener('resize', () => { document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px'); drawLines(); });
   // Accès pour sync.js : seules les routes et les liens sont synchronisés, pas les réglages d'affichage.
   window.BG3_APP = {
     data: () => ({ routes: S.routes, links: S.links }),

@@ -92,6 +92,8 @@
   #stepTools { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
   #stepTools .danger { color: var(--con); }
   #illBtn { border-left: 5px solid var(--ill); }
+  #mini { display: none; flex-basis: 100%; gap: 4px 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--soft); }
+  #mini b { font-family: var(--head); color: var(--ink); } #mini .mhp b { color: var(--con); }
 
   /* ---------- mise en page ---------- */
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 410px; gap: 16px; padding: 14px 18px 40px; align-items: start; }
@@ -196,6 +198,8 @@
   table.stats th { font-weight: 400; color: var(--soft); font-size: 11.5px; text-align: center; padding: 2px; }
   table.stats td { text-align: center; padding: 3px 2px; border-top: 1px solid var(--line); white-space: nowrap; }
   table.stats td:first-child { text-align: left; }
+  /* Les nombres utilisent la police des titres : son zéro n'est pas barré, donc « 10 » et « +0 » se lisent sans doute. */
+  table.stats td, table.stats .num, .abS, .abV, #mini, .hpLine b, .step .n { font-family: var(--head); font-weight: 500; }
   table.stats .tot { font-family: var(--head); font-weight: 800; }
   table.stats .num { width: 46px; padding: 3px; text-align: center; border: 1px solid var(--line); border-radius: 5px; background: var(--card); }
   table.stats .tog { font-size: 11px; padding: 1px 5px; margin: 0 1px; border-radius: 4px; }
@@ -218,6 +222,7 @@
   @media (max-width: 1180px) {
     .layout { grid-template-columns: minmax(0, 1fr); }
     aside { position: static; max-height: none; order: -1; }
+    #mini { display: flex; }
     .ident { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; } .ident select { flex: 1 1 150px; width: auto; }
     .tabBody { overflow: visible; }
     #sheet { padding-left: 44px; margin: 4px 10px 0; } #sheet::before { left: 30px; }
@@ -226,6 +231,7 @@
   }
   @media (pointer: coarse) {
     button, select, .menu summary { min-height: 40px; }
+    button.pill.big { min-height: 34px; } .link .del { min-height: 0; padding: 6px 10px; } .step { min-height: 0; }
     table.stats .num { min-height: 38px; width: 52px; }
     table.stats .tog { min-width: 38px; min-height: 36px; font-size: 13px; }
     .chips button { min-height: 36px; padding: 4px 12px; }
@@ -270,6 +276,7 @@
 <section id="route" aria-label="Route : les 12 niveaux">
   <span class="label">Route</span>
   <div id="steps"></div>
+  <div id="mini" aria-hidden="true"></div>
   <div id="stepTools" hidden></div>
 </section>
 
