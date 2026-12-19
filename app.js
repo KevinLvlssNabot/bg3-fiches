@@ -119,7 +119,9 @@
   function renderTags() {
     const cols = shown(), count = {};
     const bump = (tags) => { for (const t of new Set(tags || [])) count[t] = (count[t] || 0) + 1; };
-    for (const f of F.values()) if (cols.some((c) => c.id === f.cls)) { bump(f.tags); f.options.forEach((o) => bump(o[3])); }
+    // Par classe affichée : le socle, plus la sous-classe choisie. Sans sous-classe choisie, toutes les sous-classes comptent.
+    const subs = R().subs || {};
+    for (const f of F.values()) if (cols.some((c) => c.id === f.cls) && (!f.sub || !subs[f.cls] || subs[f.cls] === f.sub)) { bump(f.tags); f.options.forEach((o) => bump(o[3])); }
     $('#tagbar').replaceChildren(
       ...[...TAGS.values()].map((t) => h('button', { class: 'pill big' + (S.tagFilter.includes(t.id) ? ' on' : ''), style: '--t:' + t.color, title: t.label,
         onclick: () => { S.tagFilter = S.tagFilter.includes(t.id) ? S.tagFilter.filter((x) => x !== t.id) : [...S.tagFilter, t.id]; update(); } }, short(t) + ' ' + (count[t.id] || 0))),
