@@ -137,6 +137,9 @@
   const AB = [['str', 'Force', 'FOR'], ['dex', 'Dextérité', 'DEX'], ['con', 'Constitution', 'CON'], ['int', 'Intelligence', 'INT'], ['wis', 'Sagesse', 'SAG'], ['cha', 'Charisme', 'CHA']];
   const COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
   const CAST = { bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis', sorcerer: 'cha', warlock: 'cha', wizard: 'int' };
+  // Points de vie (bg3.wiki/wiki/Hit_points) : [PV de départ, PV par niveau suivant]. Le modificateur de Constitution s'ajoute à chaque niveau,
+  // avec effet rétroactif. Le wiki ne décrit pas le multiclasse : la première classe donne les PV de départ, chaque niveau suivant donne les PV de sa classe.
+  const HP = { barbarian: [12, 7], fighter: [10, 6], paladin: [10, 6], ranger: [10, 6], bard: [8, 5], cleric: [8, 5], druid: [8, 5], monk: [8, 5], rogue: [8, 5], warlock: [8, 5], sorcerer: [6, 4], wizard: [6, 4] };
   const defStats = () => ({ base: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, plus2: null, plus1: null, misc: {} });
   const statsOf = (r) => r.stats || defStats();                       // lecture seule : ne modifie pas la route
   const editStats = (r) => { if (!r.stats) r.stats = defStats(); if (!r.stats.misc) r.stats.misc = {}; return r.stats; };
@@ -175,8 +178,20 @@
     });
     const pb = pbOf(r.steps.length || 1), total = {}, mod = {}, save = {};
     for (const [k] of AB) { total[k] = cur[k] + (+(st.misc || {})[k] || 0); mod[k] = modOf(total[k]); save[k] = mod[k] + (saveProf.has(k) ? pb : 0); }
+    // points de vie
+    const lvl = r.steps.length, cn = counts(r), parts = [];
+    let hp = null;
+    if (lvl && r.steps.every((c) => HP[c])) {
+      const cls0 = r.steps.reduce((a, c, i) => a + HP[c][i === 0 ? 0 : 1], 0);
+      parts.push('classes ' + cls0); hp = cls0;
+      if (mod.con) { parts.push('Constitution ' + sign(mod.con * lvl) + ' (' + sign(mod.con) + ' × ' + lvl + ' niveaux)'); hp += mod.con * lvl; }
+      if (r.subrace === 'gold-dwarf') { parts.push('Robustesse naine +' + lvl); hp += lvl; }
+      if (r.subs.sorcerer === 'draconic-bloodline' && cn.sorcerer) { parts.push('Résistance draconique +' + cn.sorcerer); hp += cn.sorcerer; }
+      const tough = [...F].some(([id, x]) => x.kind === 'don' && hasF(r, id, cn) && ((r.picks || {})[id] || [])[0] === 'Tough');
+      if (tough) { parts.push('Coriace +' + 2 * lvl); hp += 2 * lvl; }
+    }
     const raw = !!st.raw, spent = raw ? null : AB.reduce((a, [k]) => a + (COST[st.base[k]] != null ? COST[st.base[k]] : 99), 0);
-    return { st, start, feat, total, mod, save, saveProf, pb, events, warn, spent, raw };
+    return { st, start, feat, total, mod, save, saveProf, pb, events, warn, spent, raw, hp, hpParts: parts };
   }
 
   function renderStats() {
@@ -211,6 +226,7 @@
       whoLine, pts,
       h('table', { class: 'stats' }, h('thead', {}, h('tr', {}, ['', 'Base', 'Création', 'Dons', 'Autre', 'Total', 'Mod.', 'Sauv.'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)),
       h('div', { class: 'muted' }, 'Bonus de maîtrise : ' + sign(v.pb) + ' (niveau ' + (r.steps.length || 1) + '). ● = jet de sauvegarde maîtrisé. « Autre » = bonus hors route (quête, objet).'),
+      v.hp != null ? h('div', { class: 'hpLine' }, h('b', {}, 'Points de vie : ' + v.hp), ' ', h('span', { class: 'muted' }, v.hpParts.join(' ; '))) : null,
       dcs.length ? h('div', {}, h('b', {}, 'DD des sorts : '), dcs.join(' · ')) : null,
       v.warn.length ? h('ul', { class: 'warn' }, v.warn.map((t) => h('li', {}, t))) : null,
       v.events.length ? h('div', {}, h('h3', { style: 'margin-top:8px;font-size:13px' }, 'Évolution pendant la route'), h('ul', {}, v.events.map((t) => h('li', {}, t)))) : null,
