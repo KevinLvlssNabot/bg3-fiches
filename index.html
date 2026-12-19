@@ -31,7 +31,7 @@
   .step .x { position: absolute; top: 0; right: 2px; border: 0; background: none; padding: 0 3px; color: var(--soft); }
   .step.drop { outline: 2px solid var(--ink); }
 
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 16px; align-items: start; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; padding: 16px; align-items: start; }
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
 
   #gridWrap { position: relative; overflow-x: auto; overflow-y: hidden; }
@@ -120,6 +120,17 @@
   .featCard .k { font-size: 10px; text-transform: uppercase; color: var(--soft); margin-left: 4px; }
   body.filtering .featCard.miss { opacity: .22; }
   #illBtn { border-left: 5px solid #6a1b9a; }
+  table.stats { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+  table.stats th { font-weight: 600; color: var(--soft); font-size: 10px; text-transform: uppercase; text-align: center; padding: 2px; }
+  table.stats td { text-align: center; padding: 2px; border-top: 1px solid var(--line); white-space: nowrap; }
+  table.stats td:first-child { text-align: left; }
+  table.stats .tot { font-weight: 700; }
+  table.stats .num { width: 44px; padding: 2px 3px; font-size: 12px; text-align: center; }
+  table.stats .tog { font-size: 10px; padding: 0 4px; margin: 0 1px; border-radius: 3px; }
+  .cdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 3px; }
+  .warn { color: var(--con); font-size: 12px; }
+  .asi { display: flex; gap: 4px; }
+  select:disabled { opacity: .6; }
 </style>
 </head>
 <body>
@@ -137,6 +148,7 @@
 
 <section id="route">
   <span class="label">Route</span>
+  <select id="charSel" title="Personnage" hidden></select>
   <select id="raceSel"></select>
   <select id="subraceSel"></select>
   <div id="steps"></div>
@@ -159,6 +171,7 @@
     <p class="muted">Source des données : <a href="https://bg3.wiki" target="_blank" rel="noopener">bg3.wiki</a>, relevé du 27/11/2026. Le nom anglais d'un élément s'affiche au survol. ◆ = élément de sous-classe.</p>
   </main>
   <aside>
+    <div class="panel" id="stats"></div>
     <div class="panel" id="bilan"></div>
     <div class="panel" id="notes"></div>
     <div class="panel" id="liens"></div>
@@ -192,6 +205,8 @@
 <script src="spells-2-3.js"></script>
 <script src="spells-4-6.js"></script>
 <script src="illithid.js"></script>
+<script src="characters.js"></script>
+<script src="stat-notes.js"></script>
 <script src="links.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>

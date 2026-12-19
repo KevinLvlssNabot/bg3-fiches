@@ -58,9 +58,13 @@
         h('summary', {}, f.options.length + ' options' + (mine.length ? ' · ' + mine.length + ' choisie' + (mine.length > 1 ? 's' : '') : ' · cliquer pour choisir')), f.options.map((o) => optNode(id, o, false)))); };
   const featPick = (id, f) => { if (f.kind !== 'don' || !(D.feats || []).length) return null; const cur = picksOf(id)[0], ft = D.feats.find((x) => x[0] === cur);
     return h('div', { onclick: (e) => e.stopPropagation() },
-      h('select', { class: 'featSel', onchange: (e) => { const r = R(); picksOf(id); if (e.target.value) r.picks[id] = [e.target.value]; else delete r.picks[id]; update(); } },
+      h('select', { class: 'featSel', onchange: (e) => { const r = R(); picksOf(id); if (e.target.value) r.picks[id] = [e.target.value]; else delete r.picks[id]; if (r.featStats) delete r.featStats[id]; update(); } },
         h('option', { value: '' }, 'Choisir un don…'), D.feats.map((x) => h('option', { value: x[0], selected: x[0] === cur ? '' : null }, x[1] || x[0]))),
-      ft ? h('div', { class: 'opt chosen' }, pills(ft[3]), h('span', { class: 'd' }, ft[2] || 'Effet non relevé. Voir le wiki.')) : null); };
+      ft ? h('div', { class: 'opt chosen' }, pills(ft[3]), h('span', { class: 'd' }, ft[2] || 'Effet non relevé. Voir le wiki.')) : null,
+      ft && ft[4] && ft[4].asi && !(Array.isArray(ft[4].asi.among) && ft[4].asi.among.length === 1) ? h('div', { class: 'asi' }, Array.from({ length: ft[4].asi.points }, (_, i) => {
+        const allowed = ft[4].asi.among === 'any' ? AB.map((a) => a[0]) : ft[4].asi.among, val = ((R().featStats || {})[id] || [])[i] || '';
+        return h('select', { class: 'featSel', 'data-f': 'asi|' + id + '|' + i, onchange: (e) => { const r = R(); if (!r.featStats) r.featStats = {}; const arr = (r.featStats[id] || []).slice(); arr[i] = e.target.value; r.featStats[id] = arr; update(); } },
+          h('option', { value: '' }, '+1 à…'), AB.filter((a) => allowed.includes(a[0])).map((a) => h('option', { value: a[0], selected: a[0] === val ? '' : null }, '+1 ' + a[1]))); })) : null); };
   const pickedTags = (id, f) => { const p = picksOf(id); if (!p.length) return []; return f.kind === 'don' ? (D.feats || []).filter((x) => p.includes(x[0])).flatMap((x) => x[3] || []) : f.options.filter((o) => p.includes(o[0])).flatMap((o) => o[3] || []); };
   const pickedNames = (id, f) => { const p = picksOf(id); return f.kind === 'don' ? (D.feats || []).filter((x) => p.includes(x[0])).map((x) => x[1] || x[0]) : f.options.filter((o) => p.includes(o[0])).map((o) => o[1] || o[0]); };
 
@@ -127,6 +131,105 @@
       h('div', { class: 'featGrid' }, list.map(([en, fr, desc, tags]) => h('div', { class: 'featCard' }, h('b', { title: en }, fr || en), pills(tags), h('span', { class: 'd' + (desc ? '' : ' missing') }, desc || 'Effet non relevé. Voir le wiki.'))))));
   }
 
+  // ---------- caractéristiques ----------
+  // Règles relevées sur bg3.wiki : 27 points ; base 8 à 15 ; 14 et 15 coûtent 2 points chacun ; un bonus +2 et un bonus +1 ;
+  // les dons ne montent pas un score au-dessus de 20 ; bonus de maîtrise +2, +3 au niveau 5, +4 au niveau 9.
+  const AB = [['str', 'Force', 'FOR'], ['dex', 'Dextérité', 'DEX'], ['con', 'Constitution', 'CON'], ['int', 'Intelligence', 'INT'], ['wis', 'Sagesse', 'SAG'], ['cha', 'Charisme', 'CHA']];
+  const COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+  const CAST = { bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis', sorcerer: 'cha', warlock: 'cha', wizard: 'int' };
+  const defStats = () => ({ base: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, plus2: null, plus1: null, misc: {} });
+  const statsOf = (r) => r.stats || defStats();                       // lecture seule : ne modifie pas la route
+  const editStats = (r) => { if (!r.stats) r.stats = defStats(); if (!r.stats.misc) r.stats.misc = {}; return r.stats; };
+  const modOf = (v) => Math.min(10, Math.floor((v - 10) / 2));
+  const pbOf = (lvl) => (lvl >= 9 ? 4 : lvl >= 5 ? 3 : 2);
+  const sign = (n) => (n >= 0 ? '+' : '') + n;
+  const whoOf = (r) => (D.characters || []).find((c) => c.id === r.who) || null;
+  const abKey = (frName) => (AB.find((a) => a[1] === frName) || [])[0];
+
+  // Calcule les scores en suivant l'ordre des niveaux de la route.
+  function statView(r) {
+    const st = statsOf(r), cur = {}, feat = {}, events = [], warn = [], saveProf = new Set(), seen = {};
+    for (const [k] of AB) { cur[k] = (st.base[k] || 8) + (st.plus2 === k ? 2 : 0) + (st.plus1 === k ? 1 : 0); feat[k] = 0; }
+    const start = Object.assign({}, cur);
+    const first = cls(r.steps[0]);
+    if (first) for (const n of first.saves) { const k = abKey(n); if (k) saveProf.add(k); }
+    r.steps.forEach((cid, i) => {
+      const c = cls(cid); if (!c) return; const n = seen[cid] = (seen[cid] || 0) + 1;
+      for (const f of c.levels[n - 1].features) {
+        if (f[2] !== 'don') continue;
+        const id = fid(cid, null, n, f[0]), pick = (r.picks || {})[id], ft = pick && (D.feats || []).find((x) => x[0] === pick[0]), x = ft && ft[4];
+        if (!x) continue;
+        const fixed = x.asi && Array.isArray(x.asi.among) && x.asi.among.length === 1;
+        const chosen = fixed ? x.asi.among : ((r.featStats || {})[id] || []).filter(Boolean);
+        const where = 'Niv. ' + (i + 1) + ' · ' + c.fr + ' ' + n + ' · ' + (ft[1] || ft[0]);
+        if (x.asi) {
+          if (chosen.length < x.asi.points) warn.push(where + ' : choisir la caractéristique dans la case du don.');
+          const before = Object.assign({}, cur);
+          for (const k of chosen.slice(0, x.asi.points)) { if (cur[k] >= 20) { warn.push(where + ' : ' + AB.find((a) => a[0] === k)[2] + ' est déjà à 20. Un don ne dépasse pas 20.'); continue; } cur[k]++; feat[k]++; }
+          const ch = AB.filter((a) => cur[a[0]] !== before[a[0]]).map((a) => a[2] + ' ' + before[a[0]] + ' → ' + cur[a[0]]);
+          if (ch.length) events.push(where + ' : ' + ch.join(', '));
+        }
+        if (x.save === 'chosen' && chosen[0]) { saveProf.add(chosen[0]); events.push(where + ' : maîtrise du jet de sauvegarde de ' + AB.find((a) => a[0] === chosen[0])[1]); }
+      }
+    });
+    const pb = pbOf(r.steps.length || 1), total = {}, mod = {}, save = {};
+    for (const [k] of AB) { total[k] = cur[k] + (+(st.misc || {})[k] || 0); mod[k] = modOf(total[k]); save[k] = mod[k] + (saveProf.has(k) ? pb : 0); }
+    const raw = !!st.raw, spent = raw ? null : AB.reduce((a, [k]) => a + (COST[st.base[k]] != null ? COST[st.base[k]] : 99), 0);
+    return { st, start, feat, total, mod, save, saveProf, pb, events, warn, spent, raw };
+  }
+
+  function renderStats() {
+    const r = R(), v = statView(r), st = v.st, who = whoOf(r), cn = counts(r), order = [...new Set(r.steps)].map(cls).filter(Boolean);
+    // caractéristiques utiles aux classes de la route
+    const keyOf = (c) => { const ks = new Set(); for (const [k, name] of AB) if ((c.primary || '').includes(name)) ks.add(k); if (CAST[c.id]) ks.add(CAST[c.id]); return ks; };
+    const num = (k, field, min, max, val) => h('input', { type: 'number', min, max, value: val, 'data-f': field + '|' + k, class: 'num',
+      onchange: (e) => { const x = editStats(r), n = Math.max(min, Math.min(max, Math.round(+e.target.value || 0))); if (field === 'base') x.base[k] = n; else if (n) x.misc[k] = n; else delete x.misc[k]; update(); } });
+    const tog = (k, field, label) => h('button', { class: 'tog' + (st[field] === k ? ' on' : ''), title: 'Bonus ' + label + ' de création', 'data-f': field + '|' + k,
+      onclick: () => { const x = editStats(r), other = field === 'plus2' ? 'plus1' : 'plus2'; x[field] = x[field] === k ? null : k; if (x[other] === k && x[field] === k) x[other] = null; update(); } }, label);
+    const rows = AB.map(([k, name, abbr]) => h('tr', {},
+      h('td', { title: name }, h('b', {}, abbr), order.filter((c) => keyOf(c).has(k)).map((c) => h('span', { class: 'cdot', style: 'background:' + c.color, title: 'Caractéristique utile : ' + c.fr }))),
+      h('td', {}, num(k, 'base', v.raw ? 1 : 8, v.raw ? 20 : 15, st.base[k] || 8)),
+      h('td', {}, v.raw ? '' : [tog(k, 'plus2', '+2'), tog(k, 'plus1', '+1')]),
+      h('td', {}, v.feat[k] ? '+' + v.feat[k] : ''),
+      h('td', {}, num(k, 'misc', -10, 20, (st.misc || {})[k] || 0)),
+      h('td', { class: 'tot' }, String(v.total[k])),
+      h('td', {}, sign(v.mod[k])),
+      h('td', { class: v.saveProf.has(k) ? 'tot' : '', title: v.saveProf.has(k) ? 'Jet de sauvegarde maîtrisé : modificateur + bonus de maîtrise' : 'Jet de sauvegarde non maîtrisé : modificateur seul' }, sign(v.save[k]) + (v.saveProf.has(k) ? ' ●' : ''))));
+    const pts = v.raw ? h('div', { class: 'muted' }, 'Répartition d\'origine hors achat de points. Les scores se modifient librement.')
+      : h('div', { class: v.spent > 27 ? 'warn' : 'muted' }, 'Achat de points : ' + v.spent + ' / 27' + (v.spent > 27 ? ' — trop de points' : v.spent < 27 ? ' — il reste ' + (27 - v.spent) + ' point' + (27 - v.spent > 1 ? 's' : '') : '') + (!st.plus2 || !st.plus1 ? ' · bonus +2 et +1 à placer' : ''));
+    const dcs = order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]), k = CAST[c.id] || (sub && sub.caster === 'third' ? 'int' : null); return k ? c.fr + ' ' + (8 + v.pb + v.mod[k]) + ' (' + AB.find((a) => a[0] === k)[2] + ')' : null; }).filter(Boolean);
+    const saveFeats = [...F].filter(([id, f]) => hasF(r, id, cn) && f.tags.includes('sauvegardes'));
+    const whoLine = who ? (() => { const c0 = cls(who.cls), d = who.base || who.scores, same = !d || (AB.every(([k]) => (st.base[k] || 8) === d[k]) && (st.plus2 || null) === (who.plus2 || null) && (st.plus1 || null) === (who.plus1 || null));
+      const respec = !same || (r.steps[0] && r.steps[0] !== who.cls);
+      return h('div', { class: 'muted' }, h('b', {}, who.name), ' — classe d\'origine : ' + (c0 ? c0.fr : who.cls) + '. La race ne change pas.', who.note ? ' ' + who.note : '', d ? '' : ' Le wiki ne donne pas ses scores d\'origine : saisir les scores à la main.',
+        respec ? h('div', { class: 'warn' }, 'Cette route est différente du personnage d\'origine : elle demande une respécialisation au camp (100 po).') : null,
+        same ? null : h('button', { class: 'act', onclick: () => { loadWho(r, who); update(); } }, 'Reprendre la répartition d\'origine')); })() : null;
+    const N = D.statNotes;
+    $('#stats').replaceChildren(...[
+      h('h3', {}, 'Caractéristiques'),
+      whoLine, pts,
+      h('table', { class: 'stats' }, h('thead', {}, h('tr', {}, ['', 'Base', 'Création', 'Dons', 'Autre', 'Total', 'Mod.', 'Sauv.'].map((t) => h('th', {}, t)))), h('tbody', {}, rows)),
+      h('div', { class: 'muted' }, 'Bonus de maîtrise : ' + sign(v.pb) + ' (niveau ' + (r.steps.length || 1) + '). ● = jet de sauvegarde maîtrisé. « Autre » = bonus hors route (quête, objet).'),
+      dcs.length ? h('div', {}, h('b', {}, 'DD des sorts : '), dcs.join(' · ')) : null,
+      v.warn.length ? h('ul', { class: 'warn' }, v.warn.map((t) => h('li', {}, t))) : null,
+      v.events.length ? h('div', {}, h('h3', { style: 'margin-top:8px;font-size:13px' }, 'Évolution pendant la route'), h('ul', {}, v.events.map((t) => h('li', {}, t)))) : null,
+      saveFeats.length ? h('div', {}, h('h3', { style: 'margin-top:8px;font-size:13px' }, 'Éléments qui changent les jets de sauvegarde'), h('div', { class: 'muted' }, 'La page ne les ajoute pas aux nombres du tableau.'),
+        h('ul', {}, saveFeats.map(([, f]) => h('li', {}, h('b', {}, f.fr), f.desc ? ' — ' : '', h('span', { class: 'muted' }, f.desc || ''))))) : null,
+      N ? h('details', {}, h('summary', { class: 'muted' }, 'Bonus hors route (information)'),
+        [['Bonus permanents (quêtes, interactions)', N.permanent], ['Objets et élixirs qui fixent un score', N.setItems], ['Capacités de classe sur les jets de sauvegarde', N.saves]].filter((g) => g[1] && g[1].length)
+          .map((g) => h('div', {}, h('h3', { style: 'margin-top:6px;font-size:12px' }, g[0]), h('ul', {}, g[1].map((x) => h('li', {}, h('b', {}, x[0]), ' — ', h('span', { class: 'muted' }, x[1]))))))) : null,
+    ].filter(Boolean));
+  }
+
+  // Charge la répartition d'origine d'un personnage recrutable dans la route.
+  function loadWho(r, c) {
+    const misc = (r.stats && r.stats.misc) || {};
+    r.race = c.race; r.subrace = c.subrace || '';
+    if (!c.base && !c.scores) return;
+    r.stats = c.base ? { base: Object.assign({}, c.base), plus2: c.plus2, plus1: c.plus1, misc } : { base: Object.assign({}, c.scores), plus2: null, plus1: null, misc, raw: true };
+    r.race = c.race; r.subrace = c.subrace || '';
+  }
+
   // ---------- pouvoirs illithids ----------
   // r.illithid = [noms anglais des pouvoirs choisis pour la route]
   const illPicks = (r) => { if (!Array.isArray(r.illithid)) r.illithid = []; return (D.illithid || []).filter((p) => r.illithid.includes(p[0])); };
@@ -164,6 +267,10 @@
     const sel = $('#routeSel'); sel.replaceChildren(...S.routes.map((r, i) => h('option', { value: i, selected: i === S.current ? '' : null }, r.name)));
     $('#routeName').value = R().name;
     const r = R();
+    const chars = D.characters || [], cs = $('#charSel');
+    cs.hidden = !chars.length;
+    cs.replaceChildren(h('option', { value: '' }, 'Personnage créé'), ...chars.map((c) => h('option', { value: c.id, selected: c.id === r.who ? '' : null }, c.name)));
+    $('#raceSel').disabled = $('#subraceSel').disabled = !!whoOf(r);
     $('#raceSel').replaceChildren(...D.races.map((x) => h('option', { value: x.id, selected: x.id === r.race ? '' : null }, x.fr || x.name)));
     const race = D.races.find((x) => x.id === r.race) || D.races[0];
     const ss = $('#subraceSel');
@@ -363,7 +470,7 @@
       h('h3', {}, 'Bilan — niveau ' + total + ' / ' + MAX),
       total ? h('div', { class: 'kv' },
         h('b', {}, 'Classes'), h('span', {}, order.map((c) => c.fr + ' ' + cn[c.id] + (r.subs[c.id] ? ' (' + (c.subclasses.find((s) => s.id === r.subs[c.id]).fr || c.subclasses.find((s) => s.id === r.subs[c.id]).name) + ')' : '')).join(' / ')),
-        h('b', {}, 'Sauvegardes'), h('span', {}, order[0].saves.join(', ') + ' (première classe)'),
+        h('b', {}, 'Sauvegardes'), h('span', {}, (() => { const v = statView(r); return AB.map(([k, , abbr]) => abbr + ' ' + sign(v.save[k]) + (v.saveProf.has(k) ? '●' : '')).join('  '); })()),
         h('b', {}, 'Armures'), h('span', {}, [...armour].join(', ') || '—'),
         h('b', {}, 'Armes'), h('span', {}, [...weapons].join(', ') || '—'),
         extra.length ? h('b', {}, 'Maîtrises en plus') : null, extra.length ? h('span', { class: 'srcs' }, extra) : null,
@@ -395,11 +502,13 @@
 
   function update() {
     if (!Array.isArray(S.tagFilter)) S.tagFilter = [];
-    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderBilan(); renderNotes(); renderLinks();
+    const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
+    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderStats(); renderBilan(); renderNotes(); renderLinks();
     document.body.classList.toggle('filtering', filtering());
     document.body.classList.toggle('linking', linking);
     $('#linkBtn').classList.toggle('on', linking); $('#linesBtn').classList.toggle('on', S.showLines);
     $('#hint').textContent = picked ? 'Cliquer sur le deuxième élément.' : 'Cliquer sur le premier élément.';
+    if (focusKey) { const el = document.querySelector('[data-f="' + focusKey.replace(/"/g, '') + '"]'); if (el) el.focus(); }
     requestAnimationFrame(drawLines);
   }
 
@@ -411,6 +520,15 @@
   $('#newRoute').onclick = () => { S.routes.push(newRoute('Route ' + (S.routes.length + 1))); S.current = S.routes.length - 1; update(); };
   $('#dupRoute').onclick = () => { const c = JSON.parse(JSON.stringify(R())); c.id = newRoute('').id; c.name += ' (copie)'; S.routes.push(c); S.current = S.routes.length - 1; update(); };
   $('#delRoute').onclick = () => { if (!confirm('Supprimer la route « ' + R().name + ' » ?')) return; S.routes.splice(S.current, 1); if (!S.routes.length) S.routes.push(newRoute('Ma première route')); S.current = 0; update(); };
+  $('#charSel').onchange = (e) => {
+    const r = R(), c = (D.characters || []).find((x) => x.id === e.target.value);
+    if (!c) { delete r.who; update(); return; }
+    const d = c.base || c.scores, st = r.stats, differs = st && d && !AB.every(([k]) => (st.base[k] || 8) === d[k]);
+    const keep = differs && !confirm('Remplacer les caractéristiques de cette route par la répartition d\'origine de ' + c.name + ' ?\n\nOK : remplacer.\nAnnuler : garder les caractéristiques actuelles.');
+    r.who = c.id;
+    if (keep) { r.race = c.race; r.subrace = c.subrace || ''; } else loadWho(r, c);
+    update();
+  };
   $('#raceSel').onchange = (e) => { R().race = e.target.value; R().subrace = ''; update(); };
   $('#subraceSel').onchange = (e) => { R().subrace = e.target.value; update(); };
   $('#linkBtn').onclick = () => { linking = !linking; picked = null; update(); };
