@@ -609,11 +609,14 @@
   // ---------- commandes ----------
   $('#regles').replaceChildren(h('h3', {}, 'Règles de multiclasse'), h('ul', {}, D.rules.map((t) => h('li', {}, t))),
     h('div', { class: 'muted' }, h('a', { href: 'https://bg3.wiki/wiki/Classes', target: '_blank', rel: 'noopener' }, 'Source : bg3.wiki')));
-  $('#routeSel').onchange = (e) => { S.current = +e.target.value; focus = null; update(); };
+  // Au changement de route, les fiches affichées repartent des classes de la route (ou des 4 classes par défaut si la route est vide).
+  const DEF_VISIBLE = ['fighter', 'rogue', 'paladin', 'warlock'];
+  const resetVisible = () => { const own = [...new Set(R().steps)]; S.visible = own.length ? own : DEF_VISIBLE.slice(); selStep = null; openTag = null; focus = null; picked = null; linking = false; };
+  $('#routeSel').onchange = (e) => { S.current = +e.target.value; resetVisible(); update(); };
   $('#routeName').onchange = (e) => { R().name = e.target.value.trim() || 'Sans nom'; update(); };
-  $('#newRoute').onclick = () => { S.routes.push(newRoute('Route ' + (S.routes.length + 1))); S.current = S.routes.length - 1; update(); };
+  $('#newRoute').onclick = () => { S.routes.push(newRoute('Route ' + (S.routes.length + 1))); S.current = S.routes.length - 1; resetVisible(); update(); };
   $('#dupRoute').onclick = () => { const c = JSON.parse(JSON.stringify(R())); c.id = newRoute('').id; c.name += ' (copie)'; S.routes.push(c); S.current = S.routes.length - 1; update(); };
-  $('#delRoute').onclick = () => { if (!confirm('Supprimer la route « ' + R().name + ' » ?')) return; S.routes.splice(S.current, 1); if (!S.routes.length) S.routes.push(newRoute('Ma première route')); S.current = 0; update(); };
+  $('#delRoute').onclick = () => { if (!confirm('Supprimer la route « ' + R().name + ' » ?')) return; S.routes.splice(S.current, 1); if (!S.routes.length) S.routes.push(newRoute('Ma première route')); S.current = 0; resetVisible(); update(); };
   $('#charSel').onchange = (e) => {
     const r = R(), c = (D.characters || []).find((x) => x.id === e.target.value);
     if (!c) { delete r.who; update(); return; }
