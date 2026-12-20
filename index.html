@@ -233,6 +233,49 @@
   #syncDlg input { margin: 6px 0; }
   .foot { margin-top: 14px; }
 
+  /* ---------- fiche au propre ---------- */
+  #clean { position: fixed; inset: 0; z-index: 100; overflow: auto; background: rgba(28,36,48,.55); padding: 0 12px 40px; }
+  body.cleanOpen { overflow: hidden; }
+  .cBar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 860px; margin: 0 auto 12px; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; box-shadow: var(--paper); }
+  .cBar b { font-family: var(--head); margin-right: auto; }
+  .clean { max-width: 860px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 3px; padding: 28px 34px 22px 64px; position: relative; box-shadow: 0 30px 60px -30px rgba(0,0,0,.6); font-size: 13.5px; }
+  .clean::before { content: ""; position: absolute; left: 46px; top: 0; bottom: 0; border-left: 2px solid rgba(194,54,43,.38); }
+  .clean header { border-bottom: 2px solid var(--ink); padding-bottom: 8px; margin-bottom: 4px; }
+  .clean h2.hand { font-family: var(--hand); font-size: 40px; line-height: 1.05; font-weight: 700; color: #1d2f6f; letter-spacing: 0; }
+  .clean p { margin: 4px 0; }
+  .cLead { font-family: var(--head); font-weight: 700; font-size: 15px; }
+  .clean section { margin-top: 14px; break-inside: avoid; }
+  .clean h3 { font-size: 15px; margin-bottom: 5px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+  .cTwo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 26px; }
+  .cTab { width: 100%; border-collapse: collapse; }
+  .cTab th, .cTab td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .cTab thead th { font-weight: 400; color: var(--soft); font-size: 12px; }
+  .cTab tbody th { font-family: var(--head); font-weight: 700; white-space: nowrap; }
+  .cTab td { font-family: var(--head); font-weight: 500; }
+  .cTab .strong { font-weight: 800; }
+  .cProg th { width: 30px; font-size: 16px; color: #8a959f; }
+  .cProg td { font-family: var(--body); font-weight: 400; }
+  .cProg td.cCls { width: 130px; white-space: nowrap; font-family: var(--head); font-weight: 700; border-left: 5px solid var(--c); padding-left: 8px; }
+  .cDl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 8px; }
+  .cDl dt { color: var(--soft); } .cDl dd { margin: 0; }
+  .cOk { color: var(--syn); font-weight: 700; } .cNo { color: var(--con); font-weight: 700; } .cMid { color: #9a6200; font-weight: 700; }
+  .cWarn { border: 1.5px solid var(--con); border-radius: 4px; padding: 8px 12px; } .cWarn h3 { border: 0; color: var(--con); } .cWarn ul { margin: 0; padding-left: 18px; }
+  .cNotes { font-family: var(--hand); font-size: 22px; line-height: 1.3; color: #1d2f6f; white-space: pre-wrap; }
+  .clean footer { margin-top: 18px; }
+  .cCopy { display: block; width: 100%; max-width: 860px; margin: 12px auto 0; min-height: 220px; font-family: var(--body); }
+  @media (max-width: 700px) { .cTwo { grid-template-columns: 1fr; } .clean { padding: 20px 16px 18px 40px; } .clean::before { left: 26px; } }
+  @media print {
+    @page { margin: 12mm; }
+    body { background: #fff !important; }
+    body.cleanOpen > *:not(#clean) { display: none !important; }
+    body.cleanOpen { overflow: visible; }
+    #clean { position: static; background: none; padding: 0; overflow: visible; }
+    .noPrint, .cCopy { display: none !important; }
+    .clean { max-width: none; border: 0; box-shadow: none; padding: 0 0 0 18px; }
+    .clean::before { left: 6px; }
+    .pill, .cls, .cProg td.cCls { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+
   /* ---------- écrans étroits et tactiles ---------- */
   @media (max-width: 1180px) {
     .layout { grid-template-columns: minmax(0, 1fr); }
@@ -285,6 +328,7 @@
   </div>
   <div id="abil"></div>
   <button id="illBtn" hidden></button>
+  <button id="cleanBtn" title="Ouvrir un résumé de cette route, à imprimer, à enregistrer en PDF ou à copier">Mettre la fiche au propre</button>
   <div id="alerts" hidden></div>
 </section>
 
@@ -325,6 +369,8 @@
     </div>
   </aside>
 </div>
+
+<div id="clean" hidden></div>
 
 <dialog id="dlg">
   <form method="dialog">

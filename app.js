@@ -340,6 +340,97 @@
       h('div', { class: 'muted' }, 'Les jets de sauvegarde viennent du texte des éléments marqués « Jets de sauvegarde ». L\'équipement n\'est pas compté.'));
   }
 
+  // ---------- fiche au propre : résumé de la route à imprimer, à enregistrer en PDF ou à copier ----------
+  function buildSummary() {
+    const r = R(), v = statView(r), cn = counts(r), { items, race, sr } = routeItems(r), who = whoOf(r);
+    const order = [...new Set(r.steps)].map(cls).filter(Boolean), txt = [];
+    const T = (line) => txt.push(line || '');
+    const sec = (title, ...kids) => { const k = kids.flat().filter(Boolean); return k.length ? h('section', {}, h('h3', {}, title), k) : null; };
+    const classLine = order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]); return c.fr + ' ' + cn[c.id] + (sub ? ' (' + (sub.fr || sub.name) + ')' : ''); }).join(' / ') || 'Aucune classe';
+    const ident = (who ? who.name + ', ' : '') + (sr ? sr.fr || sr.name : race.fr || race.name);
+    T('# ' + r.name); T(ident + ' — niveau ' + r.steps.length + ' — ' + classLine); T();
+
+    // caractéristiques
+    T('## Caractéristiques');
+    for (const [k, name] of AB) T('- ' + name + ' ' + v.total[k] + ' (' + sign(v.mod[k]) + '), jet de sauvegarde ' + sign(v.save[k]) + (v.saveProf.has(k) ? ' maîtrisé' : ''));
+    const dcs = order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]), k = CAST[c.id] || (sub && sub.caster === 'third' ? 'int' : null); return k ? c.fr + ' ' + (8 + v.pb + v.mod[k]) : null; }).filter(Boolean);
+    const facts = [['Points de vie', v.hp != null ? String(v.hp) : '—'], ['Bonus de maîtrise', sign(v.pb)], dcs.length ? ['DD des sorts', dcs.join(', ')] : null, ['Déplacement', race.speed]].filter(Boolean);
+    for (const [a, b] of facts) T('- ' + a + ' : ' + b);
+    T();
+    const abil = h('table', { class: 'cTab' }, h('thead', {}, h('tr', {}, ['', 'Score', 'Mod.', 'Sauvegarde'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, AB.map(([k, name]) => h('tr', {}, h('th', {}, name), h('td', {}, String(v.total[k])), h('td', {}, sign(v.mod[k])), h('td', { class: v.saveProf.has(k) ? 'strong' : '' }, sign(v.save[k]) + (v.saveProf.has(k) ? ' ●' : ''))))));
+
+    // progression, niveau par niveau, dans l'ordre de la route
+    T('## Progression');
+    const seen = {}, prog = r.steps.map((cid, i) => {
+      const c = cls(cid), n = seen[cid] = (seen[cid] || 0) + 1, sub = c.subclasses.find((x) => x.id === r.subs[cid]);
+      const ids = c.levels[n - 1].features.map((f) => fid(cid, null, n, f[0])).concat(sub ? ((sub.levels.find((l) => l.level === n) || {}).features || []).map((f) => fid(cid, sub.id, n, f[0])) : []);
+      const parts = ids.map((id) => { const f = F.get(id); if (!f) return null; let t = f.fr; const names = pickedNames(id, f);
+        if (names.length) t += ' : ' + names.join(', '); else if (f.kind === 'don') t += ' : à choisir';
+        const asi = ((r.featStats || {})[id] || []).filter(Boolean); if (f.kind === 'don' && asi.length) t += ' (' + asi.map((k) => '+1 ' + AB.find((a) => a[0] === k)[1]).join(', ') + ')';
+        return t; }).filter(Boolean);
+      if (n === c.subclassLevel) parts.unshift('Sous-classe : ' + (sub ? sub.fr || sub.name : 'à choisir'));
+      T('- Niveau ' + (i + 1) + ' — ' + c.fr + ' ' + n + ' : ' + (parts.join(' ; ') || 'rien de nouveau'));
+      return h('tr', {}, h('th', {}, String(i + 1)), h('td', { class: 'cCls', style: '--c:' + c.color }, c.fr + ' ' + n), h('td', {}, parts.join(' ; ') || h('span', { class: 'muted' }, 'Rien de nouveau'))); });
+    if (!prog.length) T('- Route vide');
+    T();
+
+    // sorts, pouvoirs, maîtrises
+    const by = {}; for (const g of gainedSpells(r, cn)) { const k = g.cls.fr + ', ' + (g.spell[2] === 0 ? 'sorts mineurs' : 'niveau ' + g.spell[2]); (by[k] = by[k] || []).push(g.spell[1] || g.spell[0]); }
+    const spellRows = Object.keys(by).sort().map((k) => [k, by[k].sort().join(', ')]);
+    if (spellRows.length) { T('## Sorts choisis'); for (const [a, b] of spellRows) T('- ' + a + ' : ' + b); T(); }
+    const ill = illPicks(r).map((p) => p[1] || p[0]);
+    if (ill.length) { T('## Pouvoirs illithids'); T(ill.join(', ')); T(); }
+    const kv = {}; for (const b of document.querySelectorAll('#bilan .kv > b')) kv[b.textContent] = b.nextElementSibling ? b.nextElementSibling.innerText.replace(/\n/g, ', ') : '';
+    const prof = [['Armures', kv.Armures], ['Armes', kv.Armes], ['Maîtrises en plus', kv['Maîtrises en plus']], ['Compétences', kv['Compétences']], ['Emplacements de sorts', kv.Emplacements], ['Emplacements de pacte', kv.Pacte]].filter((x) => x[1] && x[1] !== '—');
+    if (prof.length) { T('## Maîtrises et emplacements'); for (const [a, b] of prof) T('- ' + a + ' : ' + b); T(); }
+    const traits = [...race.features, ...(sr ? sr.features : [])].map((f) => f[2] || f[0]);
+    if (traits.length) { T('## Traits de race'); T(traits.join(', ')); T(); }
+
+    // défense et post-it
+    const def = [...document.querySelectorAll('#defense table.def tr')].map((tr) => [tr.children[0].textContent, (tr.querySelector('.dok, .dno, .dmid') || {}).textContent || '', (tr.querySelector('.dval') || {}).textContent || '']);
+    if (def.length) { T('## Couverture défensive'); for (const [a, b, c] of def) T('- ' + a + ' : ' + b + (c ? ' (' + c + ')' : '')); T(); }
+    const tagCount = {}; for (const it of items) for (const t of new Set(it.tags)) tagCount[t] = (tagCount[t] || 0) + 1;
+    const tagIds = Object.keys(tagCount).filter((t) => TAGS.get(t)).sort((a, b) => tagCount[b] - tagCount[a]);
+    if (tagIds.length) { T('## Post-it de la route'); T(tagIds.map((t) => short(TAGS.get(t)) + ' ×' + tagCount[t]).join(', ')); T(); }
+
+    // liens de l'utilisateur dont les deux bouts sont dans la route, puis notes
+    const mine = S.links.filter((l) => hasF(r, l.a, cn) && hasF(r, l.b, cn));
+    if (mine.length) { T('## Mes liens'); for (const l of mine) T('- ' + (l.type === 'conflit' ? 'Conflit' : 'Synergie') + ' : ' + label(l.a) + ' ↔ ' + label(l.b) + (l.note ? ' — ' + l.note : '')); T(); }
+    if (r.notes) { T('## Notes'); T(r.notes); T(); }
+    const al = [...document.querySelectorAll('#alerts .alert')].map((e) => e.textContent);
+    if (al.length) { T('## À régler'); for (const a of al) T('- ' + a); T(); }
+    T('Données : bg3.wiki. Fiche faite le ' + new Date().toLocaleDateString('fr-FR') + '.');
+
+    const node = h('article', { class: 'clean' },
+      h('header', {}, h('h2', { class: 'hand' }, r.name), h('p', { class: 'cLead' }, ident + ' — niveau ' + r.steps.length + ' sur ' + MAX), h('p', {}, order.map((c) => { const sub = c.subclasses.find((x) => x.id === r.subs[c.id]); return h('span', { class: 'cls', style: '--c:' + c.color }, c.fr + ' ' + cn[c.id] + (sub ? ', ' + (sub.fr || sub.name) : '')); }))),
+      al.length ? h('section', { class: 'cWarn' }, h('h3', {}, 'À régler avant de suivre cette route'), h('ul', {}, al.map((a) => h('li', {}, a)))) : null,
+      h('div', { class: 'cTwo' }, sec('Caractéristiques', abil), sec('Repères', h('dl', { class: 'cDl' }, facts.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])), prof.length ? h('dl', { class: 'cDl' }, prof.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])) : null)),
+      sec('Progression, niveau par niveau', prog.length ? h('table', { class: 'cTab cProg' }, h('tbody', {}, prog)) : h('p', { class: 'muted' }, 'La route est vide.')),
+      spellRows.length ? sec('Sorts choisis', h('dl', { class: 'cDl' }, spellRows.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)]))) : null,
+      ill.length ? sec('Pouvoirs illithids', h('p', {}, ill.join(', '))) : null,
+      traits.length ? sec('Traits de race', h('p', {}, traits.join(', '))) : null,
+      def.length ? sec('Couverture défensive', h('table', { class: 'cTab' }, h('tbody', {}, def.map(([a, b, c]) => h('tr', {}, h('th', {}, a), h('td', { class: b.startsWith('✗') ? 'cNo' : b.startsWith('!') ? 'cMid' : 'cOk' }, b), h('td', {}, c)))))) : null,
+      tagIds.length ? sec('Post-it de la route', h('span', { class: 'pills' }, tagIds.map((t) => pill(t, tagCount[t])))) : null,
+      mine.length ? sec('Mes liens', h('ul', {}, mine.map((l) => h('li', {}, h('b', { class: l.type === 'conflit' ? 'cNo' : 'cOk' }, l.type === 'conflit' ? 'Conflit' : 'Synergie'), ' : ' + label(l.a) + ' ↔ ' + label(l.b) + (l.note ? ' — ' + l.note : ''))))) : null,
+      r.notes ? sec('Notes', h('p', { class: 'hand cNotes' }, r.notes)) : null,
+      h('footer', { class: 'muted' }, 'Données : bg3.wiki. Fiche faite le ' + new Date().toLocaleDateString('fr-FR') + '.'));
+    return { node, text: txt.join('\n') };
+  }
+
+  function openClean() {
+    const { node, text } = buildSummary(), box = $('#clean'), msg = h('span', { class: 'muted', role: 'status' });
+    const close = () => { box.hidden = true; box.replaceChildren(); document.body.classList.remove('cleanOpen'); };
+    const copy = async () => { try { await navigator.clipboard.writeText(text); msg.textContent = 'Texte copié.'; }
+      catch (e) { const ta = h('textarea', { class: 'cCopy', readonly: '' }, text); node.after(ta); ta.select(); msg.textContent = 'Copie automatique impossible : le texte est sélectionné ci-dessous, copiez-le à la main.'; } };
+    const save = () => { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), download: (r0.name || 'route').replace(/[^\wÀ-ÿ -]/g, '').trim() + '.md' }); a.click(); };
+    const r0 = R();
+    box.replaceChildren(h('div', { class: 'cBar noPrint' }, h('b', {}, 'Fiche au propre'),
+      h('button', { class: 'on', onclick: () => window.print() }, 'Imprimer ou enregistrer en PDF'), h('button', { onclick: copy }, 'Copier le texte'), h('button', { onclick: save }, 'Télécharger le texte'),
+      h('button', { onclick: close }, 'Fermer'), msg), node);
+    box.hidden = false; document.body.classList.add('cleanOpen'); box.scrollTop = 0;
+  }
+
   function renderTabs() {
     const r = R(), nConf = SUG.filter((l) => l.type === 'conflit' && onSheet(l.a) && onSheet(l.b)).length;
     const T = [['fiche', 'Fiche'], ['defense', 'Défense'], ['notes', 'Notes'], ['liens', 'Liens'], ['regles', 'Règles']];
@@ -699,6 +790,8 @@
   };
   $('#raceSel').onchange = (e) => { R().race = e.target.value; R().subrace = ''; update(); };
   $('#subraceSel').onchange = (e) => { R().subrace = e.target.value; update(); };
+  $('#cleanBtn').onclick = openClean;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#clean').hidden) { $('#clean').hidden = true; $('#clean').replaceChildren(); document.body.classList.remove('cleanOpen'); } });
   $('#tagBtn').onclick = () => { if (filtering()) { S.tagFilter = []; S.showTags = false; } else S.showTags = $('#tagbar').hidden; update(); };
   for (const m of document.querySelectorAll('details.menu')) m.querySelector('.menuList').addEventListener('click', () => { m.open = false; });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { document.documentElement.style.setProperty('--stick', ($('#route').offsetHeight + 12) + 'px'); requestAnimationFrame(drawLines); });
@@ -720,4 +813,5 @@
       const i = S.routes.findIndex((r) => r.id === id); S.current = i >= 0 ? i : 0; focus = null; picked = null; update(); },
   };
   update();
+  if (location.hash === '#fiche') openClean();   // ouvre directement la fiche au propre
 })();
