@@ -278,9 +278,71 @@
     $('#alerts').hidden = !al.length;
   }
 
+  // ---------- couverture défensive ----------
+  // Tout ce que la route possède, avec son origine : éléments obtenus, options, dons, sorts et pouvoirs cochés, traits de race.
+  function routeItems(r) {
+    const cn = counts(r), race = D.races.find((x) => x.id === r.race) || D.races[0], sr = race.subraces.find((x) => x.id === r.subrace), out = [];
+    const put = (tags, label, desc, en) => out.push({ tags: tags || [], label, desc: desc || '', en });
+    for (const [id, f] of F) { if (!hasF(r, id, cn)) continue;
+      const c = cls(f.cls), sub = f.sub && c.subclasses.find((x) => x.id === f.sub), where = c.fr + ' ' + f.level + (sub ? ' (' + (sub.fr || sub.name) + ')' : '');
+      put(f.tags, where + ' · ' + f.fr, f.desc, f.name);
+      const p = picksOf(id);
+      if (f.kind === 'don') { for (const x of (D.feats || [])) if (p.includes(x[0])) put(x[3], where + ' · don ' + (x[1] || x[0]), x[2], x[0]); }
+      else for (const o of f.options) if (p.includes(o[0])) put(o[3], where + ' · ' + f.fr + ' : ' + (o[1] || o[0]), o[2], o[0]); }
+    for (const [n, d, fr, tg] of race.features) put(tg, 'Race ' + (race.fr || race.name) + ' · ' + (fr || n), d, n);
+    if (sr) for (const [n, d, fr, tg] of sr.features) put(tg, 'Race ' + (sr.fr || sr.name) + ' · ' + (fr || n), d, n);
+    for (const g of gainedSpells(r, cn)) put(g.spell[5], 'Sort de ' + g.cls.fr + ' · ' + (g.spell[1] || g.spell[0]), g.spell[4], g.spell[0]);
+    for (const p of illPicks(r)) put(p[3], 'Pouvoir illithid · ' + (p[1] || p[0]), p[2], p[0]);
+    return { items: out, race, sr };
+  }
+
+  function renderDefense() {
+    const r = R(), v = statView(r), { items, race } = routeItems(r);
+    const has = (it, t) => it.tags.includes(t);
+    const src = (it, kind) => h('div', { class: 'dsrc', title: it.desc }, kind ? h('b', {}, kind + ' ') : null, it.label);
+    // Jets de sauvegarde : les éléments marqués « sauvegardes ». Une caractéristique nommée dans le texte vise ce jet ; sinon le texte vise tous les jets,
+    // sauf s'il pose une condition (« contre… », « pour maintenir… ») : il va alors dans les cas particuliers.
+    const bySave = {}, special = [];
+    for (const [k] of AB) bySave[k] = [];
+    for (const it of items) {
+      if (!has(it, 'sauvegardes') || it.en === 'Resilient') continue;
+      const kind = /avantage/i.test(it.desc) ? 'Avantage' : /maîtrise/i.test(it.desc) ? 'Maîtrise' : /\+\s?\d|ajoute/i.test(it.desc) ? 'Bonus' : 'Effet';
+      // Seules les caractéristiques nommées juste après « sauvegarde » comptent (« modificateur de Charisme aux jets de sauvegarde » vise tous les jets).
+      const segs = (it.desc.match(/sauvegardes?[^.;:]*/gi) || []).join(' ');
+      const named = AB.filter(([, name]) => segs.includes(name)).map((a) => a[0]);
+      if (named.length) for (const k of named) bySave[k].push([it, kind]);
+      else if (/contre |pour maintenir/i.test(it.desc)) special.push([it, kind]);
+      else for (const [k] of AB) bySave[k].push([it, kind]);
+    }
+    const ok = (t) => h('span', { class: 'dok' }, '✓ ' + t), no = (t) => h('span', { class: 'dno' }, '✗ ' + t), mid = (t) => h('span', { class: 'dmid' }, '! ' + t);
+    const row = (axis, status, lines) => h('tr', {}, h('th', {}, axis), h('td', {}, status, lines));
+    const rows = AB.map(([k, name]) => { const prof = v.saveProf.has(k), list = bySave[k];
+      return row('JDS ' + name, [prof ? ok('Maîtrise') : list.length ? ok(list[0][1]) : no('Aucune couverture'), h('span', { class: 'dval' }, sign(v.save[k]))],
+        list.map(([it, kind]) => src(it, kind))); });
+    if (special.length) rows.push(row('JDS, cas particuliers', mid(special.length + ' source' + (special.length > 1 ? 's' : '')), special.map(([it, kind]) => src(it, kind))));
+    const axis = (label, pick, empty) => { const list = items.filter(pick); rows.push(row(label, list.length ? ok(list.length + ' source' + (list.length > 1 ? 's' : '')) : no(empty || 'Rien dans la route'), list.map((it) => src(it)))); };
+    const order = [...new Set(r.steps)].map(cls).filter(Boolean), armour = new Set();
+    order.forEach((c, i) => (i === 0 ? c.start : c.multi).armour.forEach((a) => armour.add(a)));
+    const ca = items.filter((it) => has(it, 'ca') || (has(it, 'maitrises') && /armure|bouclier/i.test(it.desc)));
+    rows.push(row('Classe d\'armure', ca.length ? ok(ca.length + ' source' + (ca.length > 1 ? 's' : '')) : armour.size ? mid('Armures seulement') : no('Rien dans la route'),
+      [armour.size ? h('div', { class: 'dsrc' }, h('b', {}, 'Armures des classes '), [...armour].join(', ')) : null, ...ca.map((it) => src(it))]));
+    const isRes = (it) => /résistance|immunité/i.test(it.desc);
+    axis('Résistances', (it) => has(it, 'resistance') && isRes(it));
+    axis('Réduction des dégâts', (it) => has(it, 'resistance') && !isRes(it));
+    axis('Récupération de PV', (it) => has(it, 'soin') || has(it, 'pvtemp'));
+    axis('Protection contre les états', (it) => has(it, 'etats'));
+    const mob = items.filter((it) => has(it, 'mobilite') || has(it, 'teleport')), slow = /^7/.test(race.speed || '');
+    rows.push(row('Mobilité', [slow ? mid('Déplacement de base de ' + race.speed) : ok('Déplacement de base de ' + race.speed)], mob.map((it) => src(it))));
+    rows.push(row('Points de vie', v.hp != null ? [ok('Maximum'), h('span', { class: 'dval' }, String(v.hp))] : no('Route vide'), v.hp != null ? [h('div', { class: 'dsrc' }, v.hpParts.join(' ; '))] : []));
+    $('#defense').replaceChildren(h('h3', {}, 'Couverture défensive'),
+      h('div', { class: 'muted' }, 'Ce que la route possède pour se défendre : race, classes, sous-classe choisie et choix cochés. Survoler une source pour lire son effet.'),
+      h('table', { class: 'def' }, h('tbody', {}, rows)),
+      h('div', { class: 'muted' }, 'Les jets de sauvegarde viennent du texte des éléments marqués « Jets de sauvegarde ». L\'équipement n\'est pas compté.'));
+  }
+
   function renderTabs() {
     const r = R(), nConf = SUG.filter((l) => l.type === 'conflit' && onSheet(l.a) && onSheet(l.b)).length;
-    const T = [['fiche', 'Fiche'], ['notes', 'Notes'], ['liens', 'Liens'], ['regles', 'Règles']];
+    const T = [['fiche', 'Fiche'], ['defense', 'Défense'], ['notes', 'Notes'], ['liens', 'Liens'], ['regles', 'Règles']];
     $('#tabs').replaceChildren(...T.map(([id, label]) => h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', title: tab === id ? 'Replier ce panneau' : 'Ouvrir ce panneau', onclick: () => { tab = tab === id ? null : id; update(); } },
       label, id === 'liens' && nConf ? h('span', { class: 'badge', title: nConf + ' conflit' + (nConf > 1 ? 's' : '') + ' entre les fiches affichées' }, String(nConf)) : null,
       id === 'notes' && r.notes ? h('span', { class: 'muted', title: 'Cette route a des notes' }, ' ✎') : null)));
@@ -604,7 +666,7 @@
   function update() {
     if (!Array.isArray(S.tagFilter)) S.tagFilter = [];
     const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
-    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderStats(); renderSheet(); renderBilan(); renderNotes(); renderLinks(); renderTabs();
+    save(); renderTop(); renderRoute(); renderTags(); renderGrid(); renderFeats(); renderIllithid(); renderStats(); renderSheet(); renderBilan(); renderNotes(); renderLinks(); renderDefense(); renderTabs();
     document.body.classList.toggle('filtering', filtering());
     document.body.classList.toggle('linking', linking);
     $('#linkBtn').classList.toggle('on', linking); $('#linesBtn').classList.toggle('on', S.showLines);
